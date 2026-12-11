@@ -1,0 +1,21 @@
+[project]
+name = "chatviz"
+version = "0.1.0"
+description = "把两个人的聊天记录变成一份带叙事的周年报告"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "matplotlib>=3.8",
+    "zstandard>=0.22",
+]
+
+[project.scripts]
+chatviz = "chatviz.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/chatviz"]

@@ -1,0 +1,12 @@
+{
+  "relation": "情侣",
+  "theme": "樱粉",
+  "them": "你",
+  "together": "2026-05-20",
+  "nicknames": ["小可爱", "小笨蛋"],
+  "catchphrases": ["嘿嘿", "呜呜呜", "哈哈哈"],
+  "shift_words": ["宝宝", "爱你", "笨蛋", "哈哈哈"],
+  "events": [
+    {"date": "2026-06-01", "label": "一起看海", "days": 2}
+  ]
+}
