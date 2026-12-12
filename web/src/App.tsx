@@ -540,9 +540,9 @@ export const App: React.FC = () => {
                       <line x1="12" y1="3" x2="12" y2="15" />
                     </svg>
                   </div>
-                  <div className="drop-title">把微信 / QQ / Telegram 等聊天文件拖到这里</div>
+                  <div className="drop-title">把微信 / QQ 等聊天记录文件拖到这里</div>
                   <div className="drop-hint">
-                    支持微信（本地导出的 HTML / CSV / JSON / TXT）、QQ 官方 TXT、Telegram JSON、WhatsApp TXT；手机微信可切上方「直接粘贴文字」
+                    支持微信（本地导出的 HTML / CSV / JSON / TXT）与 QQ 官方导出的 TXT；手机微信可切上方「直接粘贴文字」
                   </div>
                   <input
                     ref={fileInputRef}
