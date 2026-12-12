@@ -183,9 +183,9 @@ export const EntitlementModal: React.FC<Props> = ({
             return (
               <div key={code} className={`sku-card ${owned ? 'owned' : ''}`} style={{ padding: 13 }}>
                 <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <strong style={{ fontSize: 13.5 }}>{sku.name}</strong>
-                    <span style={{ fontWeight: 700, color: 'var(--accent)' }}>{sku.price}</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, minHeight: 38 }}>
+                    <strong style={{ fontSize: 13.5, lineHeight: 1.35 }}>{sku.name}</strong>
+                    <span style={{ fontWeight: 700, color: 'var(--accent)', whiteSpace: 'nowrap' }}>{sku.price}</span>
                   </div>
                   <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 5 }}>{sku.tagline}</div>
                 </div>

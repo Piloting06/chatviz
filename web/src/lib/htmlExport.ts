@@ -271,9 +271,10 @@ body{margin:0;background:#EAE6DF;font-family:"Songti SC","Noto Serif CJK SC",Geo
 </head>
 <body>
 <div class="toolbar">
-  <div><strong>ChatViz · 2026 印刷级 A5 纪念册排版</strong>（建议使用 Chrome 打印 → 目标选「另存为 PDF」→ 纸张 A5 / 勾选背景图形）</div>
-  <button onclick="window.print()">打印 / 另存为印刷 PDF</button>
+  <div><strong>ChatViz · 2026 印刷级 A5 纪念册排版</strong>（按 Ctrl+P / ⌘+P → 目标选「另存为 PDF」→ 纸张 A5 / 勾选背景图形）</div>
+  <button id="print-book-btn">打印 / 另存为印刷 PDF</button>
 </div>
+<script>document.getElementById("print-book-btn").addEventListener("click",function(){window.print()});</script>
 <div class="book">
   <section class="sheet cover-sheet">
     <div class="cover-kicker">CHATVIZ ARCHIVE · ${escHtml(report.meta.relation)}典藏纪念册</div>

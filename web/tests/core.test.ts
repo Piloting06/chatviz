@@ -77,6 +77,48 @@ test('多格式聊天记录本地解析（JSON / 中文表头 CSV / 纯文本 TX
   );
   assert.equal(txtChat.messages.length, 2);
   assert.equal(txtChat.messages[1].sender, 'them');
+
+  // QQ 电脑版官方多行 TXT 导出
+  const qqTxt = parseChatContent(
+    '消息记录（此消息记录为文本格式）\n================================================================\n' +
+      '2026-09-20 22:10:00 小林(123456)\n晚安呀\n' +
+      '2026-09-20 22:10:15 阿柚(654321)\n[图片]\n还没睡呢\n',
+    'qq-chat.txt',
+  );
+  assert.equal(qqTxt.messages.length, 2);
+  assert.equal(qqTxt.detectedFormat, 'QQ 官方 TXT 导出');
+  assert.equal(qqTxt.messages[0].text, '晚安呀');
+
+  // Telegram 官方 result.json
+  const tgJson = parseChatContent(
+    JSON.stringify({
+      name: 'Alice',
+      type: 'personal_chat',
+      messages: [
+        { type: 'message', date_unixtime: '1775001600', from: 'Me', text: '早安' },
+        { type: 'message', date_unixtime: '1775001620', from: 'Alice', text: ['早安', { type: 'bold', text: '呀' }] },
+      ],
+    }),
+    'result.json',
+  );
+  assert.equal(tgJson.messages.length, 2);
+  assert.equal(tgJson.detectedFormat, 'Telegram 官方 JSON');
+  assert.equal(tgJson.messages[1].text, '早安呀');
+
+  // WhatsApp 官方 TXT + 主流本地导出 CSV 列名（StrTime / IsSender / StrContent / Type）
+  const waTxt = parseChatContent(
+    '[2026/09/20, 21:00:00] Me: hi\n[2026/09/20, 21:00:08] Bob: hello\n',
+    'wa.txt',
+  );
+  assert.equal(waTxt.messages.length, 2);
+
+  const thirdPartyCsv = parseChatContent(
+    'StrTime,IsSender,Type,StrContent\n2026-09-20 20:00:00,1,1,你好呀\n2026-09-20 20:00:10,0,47,[动画表情]\n',
+    'export.csv',
+  );
+  assert.equal(thirdPartyCsv.messages.length, 2);
+  assert.equal(thirdPartyCsv.messages[0].sender, 'me');
+  assert.equal(thirdPartyCsv.messages[1].kind, 'sticker');
 });
 
 test('多关系分析、脱敏分享与单文件离线 HTML 零外链校验', () => {

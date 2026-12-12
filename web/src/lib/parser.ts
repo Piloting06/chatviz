@@ -1,14 +1,28 @@
 /**
- * 浏览器端 100% 本地聊天记录解析器。
- * 支持格式：
- *  1. chatviz/v1 JSON（含对象 {messages:[...]} 或消息数组 [...]）
- *  2. 通用 CSV（自动识别中英文列名：时间/发送方/类型/内容/时长）
- *  3. 常见导出的纯文本 .txt（如 "2026-05-20 22:15:03 我: 晚安"）
- *  4. 内置合成示例生成器（情侣 / 朋友 / 家人 / 同事），方便新访客 1 秒体验
+ * 浏览器端 100% 本地聊天记录解析器（零上传）。
+ * 自动识别多种常见导出格式：
+ *  1. chatviz/v1 JSON 或通用消息数组 JSON
+ *  2. Telegram 桌面端官方导出的 result.json
+ *  3. 通用 CSV（兼容常见中英文及本地导出列名：StrTime/CreateTime/IsSender/isSend/StrContent/Type 等）
+ *  4. QQ 电脑版消息管理器官方导出的多行 .txt
+ *  5. WhatsApp 官方导出的 .txt
+ *  6. 常见单行纯文本 / 直接复制粘贴的聊天记录（"日期 时间 发送者: 内容"）
+ *  7. 内置 4 种关系合成示例生成器
  */
 
 export type Sender = 'me' | 'them';
-export type MsgKind = 'text' | 'sticker' | 'image' | 'voice' | 'video' | 'call' | 'system' | 'recall' | 'link' | 'file' | 'app';
+export type MsgKind =
+  | 'text'
+  | 'sticker'
+  | 'image'
+  | 'voice'
+  | 'video'
+  | 'call'
+  | 'system'
+  | 'recall'
+  | 'link'
+  | 'file'
+  | 'app';
 
 export interface ChatMessage {
   ts: number; // Unix seconds
@@ -23,16 +37,43 @@ export interface ParsedChat {
   me: string;
   them: string;
   sourceName: string;
+  detectedFormat?: string;
   messages: ChatMessage[];
 }
+
+export const MAX_IMPORT_BYTES = 80 * 1024 * 1024; // 80 MB 防标签页内存耗尽
+export const MAX_IMPORT_MESSAGES = 600_000;
+
+export const SAMPLE_CSV_TEMPLATE = [
+  '时间,发送方,类型,内容,时长',
+  '2026-09-20 08:12:05,我,text,早安呀，今天天气不错,0',
+  '2026-09-20 08:12:18,对方,sticker,[表情],0',
+  '2026-09-20 22:30:00,我,text,晚安,0',
+  '2026-09-20 23:18:42,对方,text,我刚刷完剧还没睡哈哈哈,0',
+  '2026-09-21 21:00:00,我,call,通话时长 32:15,1935',
+].join('\n');
 
 const VALID_KINDS = new Set<MsgKind>([
   'text', 'sticker', 'image', 'voice', 'video', 'call', 'system', 'recall', 'link', 'file', 'app',
 ]);
 
+function sanitizeControlChars(s: string): string {
+  // 去掉不可见控制字符（保留换行和制表符）
+  return s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+}
+
 function normalizeKind(raw: unknown, text: string): MsgKind {
   const s = String(raw ?? '').trim().toLowerCase();
   if (VALID_KINDS.has(s as MsgKind)) return s as MsgKind;
+  // 常见本地导出工具数字消息类型兼容
+  if (s === '1') return 'text';
+  if (s === '3') return 'image';
+  if (s === '34') return 'voice';
+  if (s === '43') return 'video';
+  if (s === '47') return 'sticker';
+  if (s === '50') return 'call';
+  if (s === '10000') return 'system';
+  if (s === '10002') return 'recall';
   if (s.includes('表情') || s.includes('emoji') || s.includes('sticker')) return 'sticker';
   if (s.includes('图片') || s.includes('img') || s.includes('photo')) return 'image';
   if (s.includes('语音') || s.includes('audio') || s.includes('voice')) return 'voice';
@@ -40,9 +81,10 @@ function normalizeKind(raw: unknown, text: string): MsgKind {
   if (s.includes('通话') || s.includes('电话') || s.includes('call') || s.includes('voip')) return 'call';
   if (s.includes('撤回') || s.includes('recall') || s.includes('revoke')) return 'recall';
   if (s.includes('拍一拍') || s.includes('系统') || s.includes('system')) return 'system';
-  if (text.includes('[表情]') || text.includes('[动画表情]')) return 'sticker';
-  if (text.includes('[图片]')) return 'image';
-  if (text.includes('[语音]')) return 'voice';
+  if (/^\[?(动画表情|表情|表情包)\]?$/.test(text.trim())) return 'sticker';
+  if (/^\[?(图片|照片)\]?$/.test(text.trim())) return 'image';
+  if (/^\[?(语音|语音消息)\]?$/.test(text.trim())) return 'voice';
+  if (/^\[?(视频)\]?$/.test(text.trim())) return 'video';
   if (/通话时长|语音通话|视频通话/.test(text)) return 'call';
   if (/撤回了一条消息/.test(text)) return 'recall';
   if (/拍了拍/.test(text)) return 'system';
@@ -72,8 +114,20 @@ function parseTimestampSec(raw: unknown): number | null {
     const n = Number(s);
     return n > 1e12 ? Math.floor(n / 1000) : Math.floor(n);
   }
-  const normalized = s.replace(/\//g, '-').replace('T', ' ');
-  const ms = Date.parse(normalized);
+  // 兼容 2026/9/2 8:05:01 或 2026-09-02 08:05
+  const m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})[T\s,]+(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (m) {
+    const dt = new Date(
+      parseInt(m[1], 10),
+      parseInt(m[2], 10) - 1,
+      parseInt(m[3], 10),
+      parseInt(m[4], 10),
+      parseInt(m[5], 10),
+      m[6] ? parseInt(m[6], 10) : 0,
+    );
+    if (!Number.isNaN(dt.getTime())) return Math.floor(dt.getTime() / 1000);
+  }
+  const ms = Date.parse(s.replace(/\//g, '-'));
   if (!Number.isNaN(ms)) return Math.floor(ms / 1000);
   return null;
 }
@@ -131,6 +185,74 @@ function parseCsvRows(text: string): string[][] {
   return rows;
 }
 
+function flattenTelegramText(t: unknown): string {
+  if (typeof t === 'string') return t;
+  if (Array.isArray(t)) {
+    return t
+      .map((part) => (typeof part === 'string' ? part : typeof part?.text === 'string' ? part.text : ''))
+      .join('');
+  }
+  return '';
+}
+
+function parseQqMultilineTxt(lines: string[], fileName: string): ParsedChat | null {
+  // QQ 电脑端消息管理器官方导出格式：
+  // 2026-09-20 22:15:03 昵称(12345678)   或   2026-09-20 22:15:03 昵称<email>
+  // 消息正文（可能多行）
+  const headerRe = /^(\d{4}[-/]\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}:\d{2})\s+(.+?)(?:\(\d+\)|<[^>]+>)?\s*$/;
+  const items: Array<{ ts: number; who: string; text: string }> = [];
+  let cur: { ts: number; who: string; lines: string[] } | null = null;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trimEnd();
+    if (!line && cur) continue;
+    if (/^={5,}$/.test(line.trim()) || /^(消息记录|消息分组|消息对象)[:：]/.test(line.trim())) continue;
+    const m = line.match(headerRe);
+    if (m) {
+      if (cur && cur.lines.length) {
+        items.push({ ts: cur.ts, who: cur.who, text: cur.lines.join('\n').trim() });
+      }
+      const ts = parseTimestampSec(m[1]);
+      if (ts !== null) {
+        cur = { ts, who: m[2].trim(), lines: [] };
+      } else {
+        cur = null;
+      }
+    } else if (cur && line.trim()) {
+      cur.lines.push(line.trim());
+    }
+  }
+  if (cur && cur.lines.length) {
+    items.push({ ts: cur.ts, who: cur.who, text: cur.lines.join('\n').trim() });
+  }
+  if (items.length < 2) return null;
+
+  const distinct = Array.from(new Set(items.map((x) => x.who)));
+  const meSet = new Set(['我', 'me', 'self']);
+  if (!distinct.some((s) => meSet.has(s) || meSet.has(s.toLowerCase())) && distinct.length > 0) {
+    meSet.add(distinct[0]);
+  }
+  const messages: ChatMessage[] = items.slice(0, MAX_IMPORT_MESSAGES).map((it) => {
+    const cleanText = sanitizeControlChars(it.text);
+    return {
+      ts: it.ts,
+      sender: normalizeSender(it.who, meSet),
+      kind: normalizeKind('', cleanText),
+      text: cleanText,
+      duration: parseDurationSec(0, cleanText),
+    };
+  });
+  messages.sort((a, b) => a.ts - b.ts);
+  return {
+    title: fileName.replace(/\.[^.]+$/, ''),
+    me: '我',
+    them: distinct.find((s) => !meSet.has(s)) || '你',
+    sourceName: fileName,
+    detectedFormat: 'QQ 官方 TXT 导出',
+    messages,
+  };
+}
+
 export function swapChatSenders(chat: ParsedChat): ParsedChat {
   return {
     ...chat,
@@ -140,10 +262,13 @@ export function swapChatSenders(chat: ParsedChat): ParsedChat {
 
 export function parseChatContent(content: string, fileName = 'imported.json'): ParsedChat {
   const trimmed = content.replace(/^\uFEFF/, '').trim();
-  if (!trimmed) throw new Error('文件内容为空，请选择有效的聊天记录文件');
+  if (!trimmed) throw new Error('内容为空，请拖入聊天文件或粘贴聊天文本');
 
-  // 1. JSON
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+  // 1. JSON（chatviz/v1、Telegram 官方 result.json、以及主流本地导出 JSON）
+  // 注意：WhatsApp 纯文本可能以 "[2026/09/20, ..." 开头，不能误判为 JSON 数组
+  const looksLikeJson =
+    trimmed.startsWith('{') || (trimmed.startsWith('[') && !/^\[\d{4}[-/.]\d{1,2}[-/.]\d{1,2}/.test(trimmed));
+  if (looksLikeJson) {
     const parsed = JSON.parse(trimmed);
     const list: Record<string, unknown>[] = Array.isArray(parsed)
       ? parsed
@@ -153,18 +278,62 @@ export function parseChatContent(content: string, fileName = 'imported.json'): P
           ? parsed.records
           : [];
     if (!list.length) {
-      throw new Error('JSON 中未找到 messages 消息数组，请检查格式是否符合 chatviz/v1 规范');
+      throw new Error('JSON 中未找到消息列表（messages），请确认是聊天记录导出文件');
     }
+
+    // 识别 Telegram 官方导出（存在 date_unixtime + from）
+    const isTelegram =
+      !Array.isArray(parsed) &&
+      typeof parsed.type === 'string' &&
+      list.some((it) => 'date_unixtime' in it || 'from_id' in it);
+
+    if (isTelegram) {
+      const senders = Array.from(new Set(list.map((it) => String(it.from ?? '')).filter(Boolean)));
+      const meSet = new Set(['我', 'me', 'self']);
+      if (senders.length > 0 && !senders.some((s) => meSet.has(s.toLowerCase()))) {
+        meSet.add(senders[0]);
+      }
+      const messages: ChatMessage[] = [];
+      for (const item of list) {
+        if (messages.length >= MAX_IMPORT_MESSAGES) break;
+        if (item.type !== 'message' && item.type !== undefined) continue;
+        const ts = parseTimestampSec(item.date_unixtime ?? item.date);
+        if (ts === null) continue;
+        const text = sanitizeControlChars(flattenTelegramText(item.text));
+        const mediaKind = item.sticker_emoji ? 'sticker' : item.photo ? 'image' : item.media_type === 'voice_message' ? 'voice' : '';
+        messages.push({
+          ts,
+          sender: normalizeSender(item.from, meSet),
+          kind: normalizeKind(mediaKind, text),
+          text,
+          duration: parseDurationSec(item.duration_seconds, text),
+        });
+      }
+      messages.sort((a, b) => a.ts - b.ts);
+      if (!messages.length) throw new Error('Telegram JSON 中未能解析出有效消息');
+      return {
+        title: String(parsed.name || fileName),
+        me: '我',
+        them: String(parsed.name || '你'),
+        sourceName: fileName,
+        detectedFormat: 'Telegram 官方 JSON',
+        messages,
+      };
+    }
+
     const meLabel = typeof parsed.me === 'string' && parsed.me ? parsed.me : '我';
     const themLabel = typeof parsed.them === 'string' && parsed.them ? parsed.them : '你';
     const meSet = new Set([meLabel, '我', 'me', 'self']);
     const messages: ChatMessage[] = [];
     for (const item of list) {
-      const ts = parseTimestampSec(item.ts ?? item.timestamp ?? item.time ?? item.createTime ?? item.date);
+      if (messages.length >= MAX_IMPORT_MESSAGES) break;
+      const ts = parseTimestampSec(
+        item.ts ?? item.timestamp ?? item.time ?? item.createTime ?? item.CreateTime ?? item.StrTime ?? item.date,
+      );
       if (ts === null) continue;
-      const text = String(item.text ?? item.content ?? item.msg ?? '');
-      const senderRaw = item.sender ?? item.is_sender ?? item.isSender ?? item.from ?? 'them';
-      const kind = normalizeKind(item.kind ?? item.type, text);
+      const text = sanitizeControlChars(String(item.text ?? item.content ?? item.StrContent ?? item.msg ?? ''));
+      const senderRaw = item.sender ?? item.is_sender ?? item.IsSender ?? item.isSend ?? item.isSender ?? item.from ?? 'them';
+      const kind = normalizeKind(item.kind ?? item.type ?? item.Type ?? item.type_name, text);
       messages.push({
         ts,
         sender: normalizeSender(senderRaw, meSet),
@@ -180,39 +349,39 @@ export function parseChatContent(content: string, fileName = 'imported.json'): P
       me: meLabel,
       them: themLabel,
       sourceName: fileName,
+      detectedFormat: '标准 JSON',
       messages,
     };
   }
 
-  // 2. CSV
+  // 2. CSV（自动兼容通用表头 + 常见本地导出工具列名）
   const firstLine = trimmed.split(/\r?\n/, 1)[0] ?? '';
-  if (fileName.toLowerCase().endsWith('.csv') || (firstLine.includes(',') && firstLine.split(',').length >= 3)) {
+  if (fileName.toLowerCase().endsWith('.csv') || (firstLine.includes(',') && firstLine.split(',').length >= 3 && !/^\d{4}[-/]/.test(firstLine))) {
     const rows = parseCsvRows(trimmed);
     if (rows.length < 2) throw new Error('CSV 至少需要表头行和一条聊天记录');
     const headers = rows[0].map((h) => h.trim().toLowerCase());
     const idxOf = (names: string[]) => headers.findIndex((h) => names.some((n) => h === n || h.includes(n)));
-    const iTs = idxOf(['timestamp', 'ts', 'time', 'date', '时间', '日期']);
-    const iSender = idxOf(['sender', 'from', 'is_sender', '发送方', '发送者', '发件人', '昵称']);
-    const iKind = idxOf(['kind', 'type', '类型']);
-    const iText = idxOf(['text', 'content', 'message', 'msg', '内容', '消息']);
+    const iTs = idxOf(['strtime', 'createtime', 'timestamp', 'ts', 'time', 'date', '时间', '日期']);
+    const iSender = idxOf(['issender', 'is_sender', 'issend', 'sender', 'from', 'nickname', 'remark', '发送方', '发送者', '发件人', '昵称']);
+    const iKind = idxOf(['type_name', 'kind', 'type', '类型']);
+    const iText = idxOf(['strcontent', 'content', 'text', 'message', 'msg', '内容', '消息']);
     const iDur = idxOf(['duration', 'sec', '时长']);
     if (iTs < 0 || iSender < 0) {
-      throw new Error('CSV 缺少必需列：请包含时间列（timestamp/时间）与发送方列（sender/发送方）');
+      throw new Error('CSV 缺少必需列：请包含时间列（如 时间/StrTime/timestamp）与发送方列（如 发送方/IsSender/sender）');
     }
 
-    // 推断发送方名称：若非 me/them，默认首个出现或 "我" 映射为 me
-    const rawSenders = rows.slice(1).map((r) => (r[iSender] ?? '').trim()).filter(Boolean);
+    const rawSenders = rows.slice(1, 500).map((r) => (r[iSender] ?? '').trim()).filter(Boolean);
     const distinct = Array.from(new Set(rawSenders));
     const meSet = new Set(['我', 'me', 'self', '1', 'true']);
     if (!distinct.some((s) => meSet.has(s.toLowerCase()) || meSet.has(s)) && distinct.length > 0) {
       meSet.add(distinct[0]);
     }
     const messages: ChatMessage[] = [];
-    for (let r = 1; r < rows.length; r++) {
+    for (let r = 1; r < rows.length && messages.length < MAX_IMPORT_MESSAGES; r++) {
       const cols = rows[r];
       const ts = parseTimestampSec(cols[iTs]);
       if (ts === null) continue;
-      const text = iText >= 0 ? String(cols[iText] ?? '') : '';
+      const text = sanitizeControlChars(iText >= 0 ? String(cols[iText] ?? '') : '');
       const kind = normalizeKind(iKind >= 0 ? cols[iKind] : '', text);
       messages.push({
         ts,
@@ -229,44 +398,54 @@ export function parseChatContent(content: string, fileName = 'imported.json'): P
       me: '我',
       them: '你',
       sourceName: fileName,
+      detectedFormat: 'CSV 表格',
       messages,
     };
   }
 
-  // 3. 常见纯文本聊天记录（支持 YYYY-MM-DD HH:MM(:SS) 发送者: 内容）
+  // 3. 单行纯文本（支持常见 "2026-05-20 21:00:00 我: 内容" 与 WhatsApp "[2026/05/20, 21:00:00] A: B" / "2026/5/20 21:00 - A: B"）
   const lines = trimmed.split(/\r?\n/);
-  const lineRe = /^\[?(\d{4}[-/]\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?)\]?\s+([^:：\n]{1,28})[:：]\s*(.*)$/;
+  const singleLineRe =
+    /^\[?(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}[,\s]+\d{1,2}:\d{2}(?::\d{2})?)\]?(?:\s*-\s*|\s+)([^:：\n]{1,32})[:：]\s*(.*)$/;
   const rawItems: Array<{ ts: number; who: string; text: string }> = [];
   for (const ln of lines) {
-    const m = ln.trim().match(lineRe);
+    const m = ln.trim().match(singleLineRe);
     if (!m) continue;
     const ts = parseTimestampSec(m[1]);
     if (ts === null) continue;
-    rawItems.push({ ts, who: m[2].trim(), text: m[3].trim() });
+    rawItems.push({ ts, who: m[2].trim(), text: sanitizeControlChars(m[3].trim()) });
   }
-  if (!rawItems.length) {
-    throw new Error('暂无法识别该文件格式。支持 chatviz/v1 JSON、标准 CSV 或「日期 时间 发送者: 内容」纯文本。');
+  if (rawItems.length >= 2) {
+    const distinct = Array.from(new Set(rawItems.map((x) => x.who)));
+    const meSet = new Set(['我', 'me', 'self']);
+    if (!distinct.some((s) => meSet.has(s) || meSet.has(s.toLowerCase())) && distinct.length > 0) {
+      meSet.add(distinct[0]);
+    }
+    const messages: ChatMessage[] = rawItems.slice(0, MAX_IMPORT_MESSAGES).map((it) => ({
+      ts: it.ts,
+      sender: normalizeSender(it.who, meSet),
+      kind: normalizeKind('', it.text),
+      text: it.text,
+      duration: parseDurationSec(0, it.text),
+    }));
+    messages.sort((a, b) => a.ts - b.ts);
+    return {
+      title: fileName.replace(/\.[^.]+$/, ''),
+      me: '我',
+      them: distinct.find((s) => !meSet.has(s)) || '你',
+      sourceName: fileName,
+      detectedFormat: '纯文本聊天记录',
+      messages,
+    };
   }
-  const distinct = Array.from(new Set(rawItems.map((x) => x.who)));
-  const meSet = new Set(['我', 'me', 'self']);
-  if (!distinct.some((s) => meSet.has(s) || meSet.has(s.toLowerCase())) && distinct.length > 0) {
-    meSet.add(distinct[0]);
-  }
-  const messages: ChatMessage[] = rawItems.map((it) => ({
-    ts: it.ts,
-    sender: normalizeSender(it.who, meSet),
-    kind: normalizeKind('', it.text),
-    text: it.text,
-    duration: parseDurationSec(0, it.text),
-  }));
-  messages.sort((a, b) => a.ts - b.ts);
-  return {
-    title: fileName.replace(/\.[^.]+$/, ''),
-    me: '我',
-    them: '你',
-    sourceName: fileName,
-    messages,
-  };
+
+  // 4. QQ 官方多行 TXT 导出
+  const qqParsed = parseQqMultilineTxt(lines, fileName);
+  if (qqParsed) return qqParsed;
+
+  throw new Error(
+    '暂未识别出聊天记录格式。请点击「3 分钟导入教程」查看 QQ / Telegram / CSV / 粘贴文本的规范写法，或下载标准 CSV 模板参考。',
+  );
 }
 
 // ---------------------------------------------------------------
@@ -378,7 +557,7 @@ export function makeSampleChat(relation = '情侣', days = 125, seed = 7): Parse
   const prof = SAMPLE_PROFILES[rel];
   const rand = mulberry32(seed + rel.charCodeAt(0));
   const startMs = Date.parse('2026-08-01T00:00:00+08:00');
-  const togetherDay = 52; // 2026-09-22
+  const togetherDay = 52;
   const messages: ChatMessage[] = [];
   const catches: Array<[string, Sender, number]> = [
     ['嘿嘿', 'me', 36],
@@ -416,7 +595,6 @@ export function makeSampleChat(relation = '情侣', days = 125, seed = 7): Parse
         : Math.max(0, count - 2)
       : -1;
     if (lingerNight && gnIdx >= 0) {
-      // 确保晚安之后延续至少 40–150 分钟
       const extraSec = Math.floor((40 + rand() * 110) * 60);
       const baseGn = Math.max(offsets[gnIdx], 21 * 3600 + Math.floor(rand() * 7200));
       offsets[gnIdx] = baseGn;
@@ -483,7 +661,6 @@ export function makeSampleChat(relation = '情侣', days = 125, seed = 7): Parse
       messages.push({ ts, sender: who, kind: 'text', text, duration: 0 });
     }
 
-    // 电话
     if (rand() < prof.callsPerDay) {
       const callsToday = 1 + (rand() < 0.35 ? 1 : 0);
       for (let c = 0; c < callsToday; c++) {
@@ -499,7 +676,6 @@ export function makeSampleChat(relation = '情侣', days = 125, seed = 7): Parse
       }
     }
 
-    // 拍一拍
     if (rand() < (rel === '情侣' ? 0.85 : 0.45)) {
       const isMe = rand() < 0.78;
       const ts = dayStartSec + Math.floor((10 + rand() * 13) * 3600);
@@ -519,6 +695,7 @@ export function makeSampleChat(relation = '情侣', days = 125, seed = 7): Parse
     me: '我',
     them: rel === '家人' ? '妈妈' : rel === '同事' ? '搭档' : '你',
     sourceName: `内置示例（${rel}）`,
+    detectedFormat: '内置示例',
     messages,
   };
 }

@@ -19,10 +19,18 @@ import {
   type EntitlementKey,
   type WalletState,
 } from './lib/license';
-import { makeSampleChat, parseChatContent, swapChatSenders, type ParsedChat } from './lib/parser';
+import {
+  makeSampleChat,
+  MAX_IMPORT_BYTES,
+  parseChatContent,
+  SAMPLE_CSV_TEMPLATE,
+  swapChatSenders,
+  type ParsedChat,
+} from './lib/parser';
 import { defaultThemeForRelation, THEME_LIST, THEMES, type ThemeKey } from './lib/themes';
 import { buildZip } from './lib/zip';
 import { EntitlementModal } from './components/EntitlementModal';
+import { GuideView } from './components/GuideView';
 import { ReportPreview } from './components/ReportPreview';
 
 const splitWords = (raw: string) =>
@@ -42,11 +50,24 @@ const parseCustomEvents = (raw: string): Array<{ date: string; label: string }> 
     })
     .filter((x): x is { date: string; label: string } => Boolean(x));
 
+const SAMPLE_PASTE_TEXT = [
+  '2026-09-20 08:10:02 我: 早安呀，醒了吗',
+  '2026-09-20 08:10:09 你: 刚睁眼哈哈哈',
+  '2026-09-20 22:30:00 我: 晚安早点睡',
+  '2026-09-20 23:25:14 你: 我还没睡着，在想明天吃什么',
+  '2026-09-20 23:25:20 我: 哈哈我也没睡，去吃火锅吧',
+  '2026-09-21 09:00:05 你: 起床啦小土豆',
+  '2026-09-21 21:15:00 我: 通话时长 45:20',
+].join('\n');
+
 export const App: React.FC = () => {
   const [wallet, setWallet] = useState<WalletState>(() => loadWallet());
   const [modalOpen, setModalOpen] = useState(false);
   const [highlightFeature, setHighlightFeature] = useState<EntitlementKey | null>(null);
-  const [tab, setTab] = useState<'poster' | 'moments' | 'entitlements'>('poster');
+  const [tab, setTab] = useState<'poster' | 'moments' | 'guide' | 'entitlements'>('poster');
+  const [importMode, setImportMode] = useState<'file' | 'paste'>('file');
+  const [pasteText, setPasteText] = useState('');
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [busyExport, setBusyExport] = useState<string | null>(null);
@@ -80,7 +101,7 @@ export const App: React.FC = () => {
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3400);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3600);
   };
 
   const openUnlock = (feature: EntitlementKey | null = null) => {
@@ -117,7 +138,6 @@ export const App: React.FC = () => {
 
   const report: ReportModel = useMemo(() => buildReport(chat, storyConfig), [chat, storyConfig]);
 
-  // 同步 CSS 变量让整个界面随主题实时变色
   useEffect(() => {
     const t = report.meta.palette;
     const s = document.documentElement.style;
@@ -135,7 +155,6 @@ export const App: React.FC = () => {
     s.setProperty('--blank', t.blank);
   }, [report.meta.palette]);
 
-  // 判断当前选中的主题是否已获得导出授权（樱粉免费，当前关系默认主题在 LITE+ 可用，全 5 套含跨年限定需 PRO+ / ADD_THEMES）
   const activeThemeEntitled = useMemo(() => {
     const k = report.meta.themeKey;
     if (k === '樱粉') return true;
@@ -144,7 +163,6 @@ export const App: React.FC = () => {
     return false;
   }, [report.meta.themeKey, report.meta.relation, canAllThemes, canLite]);
 
-  // 当切到朋友圈 6 图 Tab 时，实时生成脱敏 6 图预览
   const momentsReport: ReportModel = useMemo(
     () =>
       buildReport(chat, {
@@ -167,15 +185,42 @@ export const App: React.FC = () => {
   }, [tab, momentsReport]);
 
   const handleFile = async (file: File) => {
+    if (file.size > MAX_IMPORT_BYTES) {
+      showToast('文件超过 80MB 上限，建议按年份拆分或取消媒体字段后再导入');
+      return;
+    }
     try {
       const text = await file.text();
       const parsed = parseChatContent(text, file.name);
       setChat(parsed);
       setTogether('');
-      showToast(`已在本机解析 ${parsed.messages.length.toLocaleString()} 条消息（零网络上传）`);
+      if (tab === 'guide') setTab('poster');
+      showToast(`本机解析完成（${parsed.detectedFormat || '自动识别'}）：${parsed.messages.length.toLocaleString()} 条消息`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '解析文件失败');
     }
+  };
+
+  const handlePasteParse = () => {
+    try {
+      const parsed = parseChatContent(pasteText, '粘贴的聊天文本.txt');
+      setChat(parsed);
+      setTogether('');
+      if (tab === 'guide') setTab('poster');
+      showToast(`已从粘贴文本解析出 ${parsed.messages.length.toLocaleString()} 条消息（零上传）`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '粘贴文本格式未能识别，可点右侧「填入示例」参考');
+    }
+  };
+
+  const downloadCsvTemplate = () => {
+    const bom = new Uint8Array([0xef, 0xbb, 0xbf]);
+    const body = new TextEncoder().encode(SAMPLE_CSV_TEMPLATE);
+    const merged = new Uint8Array(bom.length + body.length);
+    merged.set(bom, 0);
+    merged.set(body, bom.length);
+    downloadBytes(merged, 'chatviz-标准导入模板.csv', 'text/csv;charset=utf-8');
+    showToast('已下载标准 CSV 模板（可用 Excel 打开填写后拖入）');
   };
 
   const loadDemo = (rel: '情侣' | '朋友' | '家人' | '同事') => {
@@ -184,6 +229,7 @@ export const App: React.FC = () => {
     setThemeChoice('');
     setThem('');
     setTogether(rel === '情侣' || rel === '朋友' ? '2026-09-22' : '');
+    if (tab === 'guide') setTab('poster');
     showToast(`已切换为「${rel}」合成示例数据`);
   };
 
@@ -198,8 +244,6 @@ export const App: React.FC = () => {
     }
     return true;
   };
-
-  // ---------------- 各服务导出动作（严格按已购权益执行） ----------------
 
   const exportFreePreview = async () => {
     setBusyExport('free');
@@ -306,16 +350,8 @@ export const App: React.FC = () => {
         cards.push({ title: ttl, dataUrl: c.toDataURL('image/png') });
       }
       const booklet = buildKeepsakeBookletHtml(report, cards);
-      const win = window.open('', '_blank');
-      if (win) {
-        win.document.open();
-        win.document.write(booklet);
-        win.document.close();
-        showToast('已打开 2026 印刷级 A5 纪念册排版页，可一键打印或另存 PDF');
-      } else {
-        downloadBytes(new TextEncoder().encode(booklet), 'chatviz-2026印刷纪念册.html', 'text/html;charset=utf-8');
-        showToast('已下载 2026 印刷级 A5 纪念册排版页（双击打开打印 PDF）');
-      }
+      downloadBytes(new TextEncoder().encode(booklet), 'chatviz-2026印刷纪念册-A5.html', 'text/html;charset=utf-8');
+      showToast('已下载 2026 印刷级 A5 纪念册文件，双击打开即可打印或另存 PDF');
     } finally {
       setBusyExport(null);
     }
@@ -337,7 +373,7 @@ export const App: React.FC = () => {
     {
       key: 'free',
       title: '导出免费预览图（720px 带水印）',
-      desc: '先发给对象看个大概，确认喜欢再解锁高清',
+      desc: '先发给对象看效果，确认满意再解锁高清',
       onClick: exportFreePreview,
     },
     {
@@ -394,12 +430,20 @@ export const App: React.FC = () => {
           </div>
           <button
             className="offline-pill"
-            onClick={() => showToast('按 F12 打开浏览器 Network 面板，拖拽导入聊天记录即可验证：0 条上传请求，断网照样跑。')}
+            onClick={() => setTab('guide')}
+            title="点击查看零上传安全自证与导入教程"
           >
-            100% 浏览器本地离线 · 零上传
+            <span className="offline-dot" />
+            <span>浏览器本地离线 · 物理零上传</span>
           </button>
         </div>
         <div className="top-actions">
+          <button
+            className={`btn-ghost ${tab === 'guide' ? 'active' : ''}`}
+            onClick={() => setTab(tab === 'guide' ? 'poster' : 'guide')}
+          >
+            导入与导出教程
+          </button>
           <span className="tier-pill">{highestTierLabel(wallet)}</span>
           <button className="btn-primary" onClick={() => openUnlock(null)}>
             {wallet.mask > 0 ? '管理卡密 / 升级服务' : '输入卡密解锁高清'}
@@ -410,43 +454,106 @@ export const App: React.FC = () => {
       <main className="studio-shell">
         {/* 左侧配置与导出台 */}
         <aside className="sidebar">
-          {/* 1. 数据导入 */}
+          {/* 01. 导入聊天记录 */}
           <section className="panel">
             <div className="panel-head">
-              <span className="panel-title">1. 导入聊天记录（本地解析不上传）</span>
-              <span className="panel-sub">JSON / CSV / TXT</span>
-            </div>
-            <div
-              className={`dropzone ${dragOver ? 'drag' : ''}`}
-              onClick={() => fileInputRef.current?.click()}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragOver(true);
-              }}
-              onDragLeave={() => setDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOver(false);
-                const f = e.dataTransfer.files?.[0];
-                if (f) void handleFile(f);
-              }}
-            >
-              <div className="drop-title">拖拽聊天文件到这里，或点击选择</div>
-              <div className="drop-hint">
-                支持 chatviz/v1 JSON、标准 CSV、或「日期 时间 发送者: 内容」纯文本
+              <div className="panel-title-wrap">
+                <span className="panel-num">01</span>
+                <span className="panel-title">导入聊天记录</span>
               </div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".json,.csv,.txt"
-                style={{ display: 'none' }}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void handleFile(f);
-                  e.target.value = '';
-                }}
-              />
+              <button type="button" className="help-link" onClick={() => setTab('guide')}>
+                不会导出？看 3 分钟教程 →
+              </button>
             </div>
+
+            <div className="seg-switch">
+              <button
+                type="button"
+                className={`seg-btn ${importMode === 'file' ? 'active' : ''}`}
+                onClick={() => setImportMode('file')}
+              >
+                拖入聊天文件
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${importMode === 'paste' ? 'active' : ''}`}
+                onClick={() => setImportMode('paste')}
+              >
+                直接粘贴文字
+              </button>
+            </div>
+
+            {importMode === 'file' ? (
+              <>
+                <div
+                  className={`dropzone ${dragOver ? 'drag' : ''}`}
+                  onClick={() => fileInputRef.current?.click()}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOver(true);
+                  }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOver(false);
+                    const f = e.dataTransfer.files?.[0];
+                    if (f) void handleFile(f);
+                  }}
+                >
+                  <div className="drop-icon" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="17 8 12 3 7 8" />
+                      <line x1="12" y1="3" x2="12" y2="15" />
+                    </svg>
+                  </div>
+                  <div className="drop-title">把聊天记录文件拖到这里，或点击选择</div>
+                  <div className="drop-hint">
+                    自动识别 QQ 导出的 TXT、Telegram JSON、WhatsApp TXT，以及各类常见 CSV / JSON 备份
+                  </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,.csv,.txt"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleFile(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
+                <div className="help-link-row">
+                  <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>没文件？先用下面示例或模板：</span>
+                  <button type="button" className="help-link" onClick={downloadCsvTemplate}>
+                    下载标准 CSV 模板
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div>
+                <div className="field" style={{ marginBottom: 8 }}>
+                  <textarea
+                    rows={5}
+                    value={pasteText}
+                    onChange={(e) => setPasteText(e.target.value)}
+                    placeholder={`直接粘贴聊天文字（支持 QQ 多行格式或每行一条）：\n2026-09-20 22:15:03 我: 晚安\n2026-09-20 22:15:10 你: 晚安呀`}
+                  />
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="button" className="btn-accent" style={{ flex: 1 }} onClick={handlePasteParse}>
+                    立即本地解析
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => setPasteText(SAMPLE_PASTE_TEXT)}
+                  >
+                    填入示例
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="demo-row">
               {(['情侣', '朋友', '家人', '同事'] as const).map((rel) => (
@@ -457,12 +564,12 @@ export const App: React.FC = () => {
             </div>
 
             <div className="source-meta">
-              <span>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 当前：<b>{chat.sourceName}</b>（{chat.messages.length.toLocaleString()} 条）
               </span>
               <button
                 className="btn-ghost"
-                style={{ padding: '3px 8px', fontSize: 11 }}
+                style={{ padding: '3px 9px', fontSize: 11, flexShrink: 0 }}
                 onClick={() => {
                   setChat((prev) => swapChatSenders(prev));
                   showToast('已互换「我」与「对方」的发送方身份');
@@ -473,12 +580,15 @@ export const App: React.FC = () => {
             </div>
           </section>
 
-          {/* 2. 关系与 5 套编辑部主题 */}
+          {/* 02. 关系、跨年模式与 5 套主题 */}
           <section className="panel">
             <div className="panel-head">
-              <span className="panel-title">2. 关系、跨年模式与 5 套主题</span>
+              <div className="panel-title-wrap">
+                <span className="panel-num">02</span>
+                <span className="panel-title">关系与 5 套编辑部配色</span>
+              </div>
               <span className={canAllThemes ? 'ok-tag' : 'lock-tag'} onClick={() => !canAllThemes && openUnlock('all_themes')}>
-                {canAllThemes ? '全 5 套已解锁 ✓' : '可免费试看 · PRO 解锁全套'}
+                {canAllThemes ? '全 5 套已解锁 ✓' : '可试看 · PRO 解锁全套'}
               </span>
             </div>
 
@@ -495,7 +605,7 @@ export const App: React.FC = () => {
               </div>
               <div className="field">
                 <label>图里怎么称呼对方</label>
-                <input value={them} onChange={(e) => setThem(e.target.value)} placeholder="留空默认按关系来" />
+                <input value={them} onChange={(e) => setThem(e.target.value)} placeholder="留空按关系默认" />
               </div>
             </div>
 
@@ -544,111 +654,125 @@ export const App: React.FC = () => {
             </div>
           </section>
 
-          {/* 3. 叙事词、脱敏与礼盒自定义 */}
+          {/* 03. 高级叙事与脱敏（可折叠，让工作台更清爽） */}
           <section className="panel">
-            <div className="panel-head">
-              <span className="panel-title">3. 叙事词、脱敏与个性化定制</span>
-            </div>
-
-            <div className="field">
-              <label>想单独看的称呼（逗号分隔）</label>
-              <input value={nicknamesRaw} onChange={(e) => setNicknamesRaw(e.target.value)} placeholder="例如：小土豆，小可爱" />
-            </div>
-            <div className="field-grid">
-              <div className="field">
-                <label>想看的口头禅</label>
-                <input value={catchRaw} onChange={(e) => setCatchRaw(e.target.value)} placeholder="嘿嘿，嗯呢" />
+            <button
+              type="button"
+              className="collapse-toggle"
+              onClick={() => setAdvancedOpen((v) => !v)}
+            >
+              <div className="panel-title-wrap">
+                <span className="panel-num">03</span>
+                <span className="panel-title">叙事词、脱敏与个性定制</span>
               </div>
-              <div className="field">
-                <label>前后变化词</label>
-                <input value={shiftRaw} onChange={(e) => setShiftRaw(e.target.value)} placeholder="宝宝，爱你" />
+              <span className="panel-sub">{advancedOpen ? '收起 ▲' : '展开微调 ▼'}</span>
+            </button>
+
+            {advancedOpen && (
+              <div style={{ marginTop: 14 }}>
+                <div className="field">
+                  <label>想单独看的称呼（逗号分隔）</label>
+                  <input value={nicknamesRaw} onChange={(e) => setNicknamesRaw(e.target.value)} placeholder="例如：小土豆，小可爱" />
+                </div>
+                <div className="field-grid">
+                  <div className="field">
+                    <label>想看的口头禅</label>
+                    <input value={catchRaw} onChange={(e) => setCatchRaw(e.target.value)} placeholder="嘿嘿，嗯呢" />
+                  </div>
+                  <div className="field">
+                    <label>前后变化词</label>
+                    <input value={shiftRaw} onChange={(e) => setShiftRaw(e.target.value)} placeholder="宝宝，爱你" />
+                  </div>
+                </div>
+
+                <div className="check-row">
+                  <label>
+                    <input type="checkbox" checked={shareMode} onChange={(e) => setShareMode(e.target.checked)} />
+                    <span>长图预览也开启「分享打码（■）」</span>
+                  </label>
+                </div>
+                <div className="check-row">
+                  <label>
+                    <input type="checkbox" checked={hideDates} onChange={(e) => setHideDates(e.target.checked)} />
+                    <span>日期只写到月（隐藏具体哪一天）</span>
+                  </label>
+                </div>
+
+                <div className="field" style={{ marginTop: 6 }}>
+                  <label>
+                    <span>朋友圈卡片页脚 CTA</span>
+                    <span
+                      className={canCustomCta ? 'ok-tag' : 'lock-tag'}
+                      onClick={() => !canCustomCta && openUnlock('custom_cta')}
+                    >
+                      {canCustomCta ? '已解锁 ✓' : 'PRO / 主题包解锁 🔒'}
+                    </span>
+                  </label>
+                  <input
+                    value={cta}
+                    onChange={(e) => setCta(e.target.value)}
+                    disabled={!canCustomCta || hideCta}
+                    placeholder={canCustomCta ? '留空用默认，或勾选下方隐藏页脚' : '解锁后可自定义或彻底隐藏页脚'}
+                  />
+                </div>
+                <div className="check-row">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={hideCta}
+                      disabled={!canCustomCta}
+                      onChange={(e) => setHideCta(e.target.checked)}
+                    />
+                    <span>完全隐藏卡片左下角页脚</span>
+                  </label>
+                </div>
+
+                <div className="field" style={{ marginTop: 6 }}>
+                  <label>
+                    <span>自定义大事件标注（每行：日期 名称）</span>
+                    <span
+                      className={canCustomStory ? 'ok-tag' : 'lock-tag'}
+                      onClick={() => !canCustomStory && openUnlock('custom_story')}
+                    >
+                      {canCustomStory ? '礼盒版已解锁 ✓' : '礼盒版解锁 🔒'}
+                    </span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    disabled={!canCustomStory}
+                    value={customEventsRaw}
+                    onChange={(e) => setCustomEventsRaw(e.target.value)}
+                    placeholder="2026-10-01 一起去看海"
+                  />
+                </div>
+
+                <div className="field">
+                  <label>自定义开头反差金句（每行一条，留空自动生成）</label>
+                  <textarea
+                    rows={2}
+                    disabled={!canCustomStory}
+                    value={customHooksRaw}
+                    onChange={(e) => setCustomHooksRaw(e.target.value)}
+                    placeholder="礼盒版可亲手改写开头反差"
+                  />
+                </div>
+
+                <div className="field">
+                  <label>额外必打码隐私词（逗号分隔）</label>
+                  <input value={maskRaw} onChange={(e) => setMaskRaw(e.target.value)} placeholder="人名、地名、专属暗号" />
+                </div>
               </div>
-            </div>
-
-            <div className="check-row">
-              <label>
-                <input type="checkbox" checked={shareMode} onChange={(e) => setShareMode(e.target.checked)} />
-                <span>长图预览也开启「分享打码（■）」</span>
-              </label>
-            </div>
-            <div className="check-row">
-              <label>
-                <input type="checkbox" checked={hideDates} onChange={(e) => setHideDates(e.target.checked)} />
-                <span>日期只写到月（隐藏具体哪一天）</span>
-              </label>
-            </div>
-
-            <div className="field" style={{ marginTop: 6 }}>
-              <label>
-                <span>朋友圈卡片页脚 CTA</span>
-                <span
-                  className={canCustomCta ? 'ok-tag' : 'lock-tag'}
-                  onClick={() => !canCustomCta && openUnlock('custom_cta')}
-                >
-                  {canCustomCta ? '已解锁 ✓' : 'PRO / 主题包解锁 🔒'}
-                </span>
-              </label>
-              <input
-                value={cta}
-                onChange={(e) => setCta(e.target.value)}
-                disabled={!canCustomCta || hideCta}
-                placeholder={canCustomCta ? '留空用默认，或勾选下方隐藏页脚' : '解锁后可自定义或彻底隐藏页脚'}
-              />
-            </div>
-            <div className="check-row">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={hideCta}
-                  disabled={!canCustomCta}
-                  onChange={(e) => setHideCta(e.target.checked)}
-                />
-                <span>完全隐藏卡片左下角页脚</span>
-              </label>
-            </div>
-
-            <div className="field" style={{ marginTop: 6 }}>
-              <label>
-                <span>自定义大事件标注（每行一条：日期 名称）</span>
-                <span
-                  className={canCustomStory ? 'ok-tag' : 'lock-tag'}
-                  onClick={() => !canCustomStory && openUnlock('custom_story')}
-                >
-                  {canCustomStory ? '礼盒版已解锁 ✓' : '礼盒版解锁 🔒'}
-                </span>
-              </label>
-              <textarea
-                rows={2}
-                disabled={!canCustomStory}
-                value={customEventsRaw}
-                onChange={(e) => setCustomEventsRaw(e.target.value)}
-                placeholder="2026-10-01 一起去看海"
-              />
-            </div>
-
-            <div className="field">
-              <label>
-                <span>自定义开头反差金句（每行一条，留空自动生成）</span>
-              </label>
-              <textarea
-                rows={2}
-                disabled={!canCustomStory}
-                value={customHooksRaw}
-                onChange={(e) => setCustomHooksRaw(e.target.value)}
-                placeholder="礼盒版可亲手改写开头反差"
-              />
-            </div>
-
-            <div className="field">
-              <label>额外必打码隐私词（逗号分隔）</label>
-              <input value={maskRaw} onChange={(e) => setMaskRaw(e.target.value)} placeholder="人名、地名、专属暗号" />
-            </div>
+            )}
           </section>
 
-          {/* 4. 精准权益对应导出台 */}
+          {/* 04. 精准权益对应导出台 */}
           <section className="panel">
             <div className="panel-head">
-              <span className="panel-title">4. 导出成品（买了哪项，立刻解锁哪项）</span>
+              <div className="panel-title-wrap">
+                <span className="panel-num">04</span>
+                <span className="panel-title">导出成品</span>
+              </div>
+              <span className="panel-sub">买了哪项，立刻解锁哪项</span>
             </div>
             <div className="export-list">
               {exportServices.map((srv) => {
@@ -677,7 +801,7 @@ export const App: React.FC = () => {
           </section>
         </aside>
 
-        {/* 右侧实时预览区 */}
+        {/* 右侧实时预览与教程区 */}
         <section className="stage">
           <div className="stage-tabs">
             <div className="tab-group">
@@ -687,13 +811,16 @@ export const App: React.FC = () => {
               <button className={`tab-btn ${tab === 'moments' ? 'active' : ''}`} onClick={() => setTab('moments')}>
                 朋友圈 6 图脱敏预览
               </button>
+              <button className={`tab-btn ${tab === 'guide' ? 'active' : ''}`} onClick={() => setTab('guide')}>
+                导入与导出教程
+              </button>
               <button className={`tab-btn ${tab === 'entitlements' ? 'active' : ''}`} onClick={() => setTab('entitlements')}>
                 我的已购服务（{ENTITLEMENTS.filter((e) => hasEntitlement(wallet, e.key)).length}/{ENTITLEMENTS.length}）
               </button>
             </div>
           </div>
 
-          {!activeThemeEntitled && (
+          {!activeThemeEntitled && tab !== 'guide' && tab !== 'entitlements' && (
             <div className="notice-banner">
               <span>
                 正在免费试看 <b>「{report.meta.themeKey}」</b> 主题效果；如需以该主题导出无水印高清成品，请解锁 <b>完整工作室版</b> 或 <b>全主题单项包</b>。
@@ -707,12 +834,12 @@ export const App: React.FC = () => {
           {tab === 'poster' && <ReportPreview report={report} />}
 
           {tab === 'moments' && (
-            <div className="panel" style={{ padding: 20 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+            <div className="panel" style={{ padding: 22 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
                 <div>
-                  <strong style={{ fontSize: 15 }}>朋友圈 / 小红书 6 张脱敏卡片（1080×1350 · 4:5 免裁切）</strong>
-                  <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                    已自动为非通用专属词打码（■），默认只写到月。
+                  <strong style={{ fontSize: 15.5 }}>朋友圈 / 小红书 6 张脱敏卡片（1080×1350 · 4:5 免裁切）</strong>
+                  <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3 }}>
+                    已自动为非通用专属词打码（■），默认只写到月，放心发圈不露隐私。
                   </div>
                 </div>
                 <button className="btn-accent" onClick={exportMomentsZip}>
@@ -746,11 +873,22 @@ export const App: React.FC = () => {
             </div>
           )}
 
+          {tab === 'guide' && (
+            <GuideView
+              onJumpToPaste={() => {
+                setImportMode('paste');
+                setPasteText(SAMPLE_PASTE_TEXT);
+                showToast('已切换到左侧「直接粘贴文字」并填入示例，点「立即本地解析」即可体验');
+              }}
+              onLoadDemo={loadDemo}
+            />
+          )}
+
           {tab === 'entitlements' && (
-            <div className="panel" style={{ padding: 24 }}>
+            <div className="panel" style={{ padding: 26 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                 <div>
-                  <h2 style={{ fontFamily: 'var(--serif)', margin: 0, fontSize: 24 }}>我的已购服务与权益清单</h2>
+                  <h2 style={{ fontFamily: 'var(--serif)', margin: 0, fontSize: 25 }}>我的已购服务与权益清单</h2>
                   <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 4 }}>
                     当前档位：<b>{highestTierLabel(wallet)}</b> · 离线公钥验真，买了什么就精准亮起什么
                   </div>
