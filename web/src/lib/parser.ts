@@ -1,12 +1,12 @@
 /**
  * 浏览器端 100% 本地聊天记录解析器（零上传）。
  * 自动识别多种常见导出格式：
- *  1. chatviz/v1 JSON 或通用消息数组 JSON
- *  2. Telegram 桌面端官方导出的 result.json
- *  3. 通用 CSV（兼容常见中英文及本地导出列名：StrTime/CreateTime/IsSender/isSend/StrContent/Type 等）
- *  4. QQ 电脑版消息管理器官方导出的多行 .txt
- *  5. WhatsApp 官方导出的 .txt
- *  6. 常见单行纯文本 / 直接复制粘贴的聊天记录（"日期 时间 发送者: 内容"）
+ *  1. 微信合并转发邮件/复制文本（支持日期分隔行 + 昵称 时间 + 多行正文）
+ *  2. 微信本地导出的 HTML 文件（.html / .htm，自动提取时间、发送方与正文）
+ *  3. chatviz/v1 JSON、Telegram 官方 result.json 或通用消息数组 JSON
+ *  4. 通用 CSV（兼容常见中英文及本地导出列名：StrTime/CreateTime/IsSender/isSend/StrContent/Type 等）
+ *  5. QQ 电脑版消息管理器官方导出的多行 .txt
+ *  6. WhatsApp 官方导出的 .txt 与常见单行纯文本
  *  7. 内置 4 种关系合成示例生成器
  */
 
@@ -195,6 +195,233 @@ function flattenTelegramText(t: unknown): string {
   return '';
 }
 
+function decodeHtmlEntities(s: string): string {
+  return s
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(parseInt(n, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
+}
+
+function parseChineseTimeOnDate(
+  year: number,
+  month: number,
+  day: number,
+  period: string | undefined,
+  hourRaw: number,
+  min: number,
+  sec: number,
+): number {
+  let hour = hourRaw;
+  if (period) {
+    if ((period === '下午' || period === '晚上' || period === '傍晚') && hour < 12) hour += 12;
+    else if ((period === '上午' || period === '凌晨' || period === '早上') && hour === 12) hour = 0;
+  }
+  const dt = new Date(year, month - 1, day, hour, min, sec);
+  return Math.floor(dt.getTime() / 1000);
+}
+
+/**
+ * 解析微信「多选 → 合并转发到邮箱 / 文件传输助手 / 直接复制」文本格式：
+ * 支持：
+ *  - 日期分隔行："————— 2026年9月20日 —————" / "2026-09-20" / "2026/09/20"
+ *  - 发送者+时间行："昵称 22:15" / "昵称 下午10:15" / "昵称 2026-09-20 22:15:03"
+ *  - 下一行起为消息正文
+ */
+function parseWechatForwardText(lines: string[], fileName: string): ParsedChat | null {
+  const dateHeaderRe = /^[—\-=\s]*(\d{4})[年\-/.](\d{1,2})[月\-/.](\d{1,2})日?(?:\s*星期[一二三四五六日天])?[—\-=\s]*$/;
+  // "昵称 22:15" 或 "昵称 下午10:15:03"
+  const senderTimeRe = /^([^:：\n]{1,32}?)\s+(?:(凌晨|早上|上午|中午|下午|傍晚|晚上)\s*)?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/;
+  // "昵称 2026-09-20 22:15(:03)"
+  const senderFullDateRe = /^([^:：\n]{1,32}?)\s+(\d{4})[年\-/.](\d{1,2})[月\-/.](\d{1,2})日?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/;
+  // "2026-09-20 22:15 昵称"（无秒数，补充 QQ 多行规则）
+  const dateFirstNoSecRe = /^(\d{4}[-/]\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2})\s+(.+?)\s*$/;
+
+  const now = new Date();
+  let curDate: [number, number, number] = [now.getFullYear(), now.getMonth() + 1, now.getDate()];
+  const items: Array<{ ts: number; who: string; text: string }> = [];
+  let cur: { ts: number; who: string; lines: string[] } | null = null;
+
+  const flush = () => {
+    if (cur && cur.lines.length) {
+      items.push({ ts: cur.ts, who: cur.who, text: cur.lines.join('\n').trim() });
+    }
+    cur = null;
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (/^[—\-=]{4,}$/.test(line) || /^聊天记录$/.test(line) || /的聊天记录$/.test(line)) continue;
+
+    const dm = line.match(dateHeaderRe);
+    if (dm) {
+      flush();
+      curDate = [parseInt(dm[1], 10), parseInt(dm[2], 10), parseInt(dm[3], 10)];
+      continue;
+    }
+
+    const sf = line.match(senderFullDateRe);
+    if (sf) {
+      flush();
+      const y = parseInt(sf[2], 10);
+      const mo = parseInt(sf[3], 10);
+      const d = parseInt(sf[4], 10);
+      curDate = [y, mo, d];
+      const ts = parseChineseTimeOnDate(y, mo, d, undefined, parseInt(sf[5], 10), parseInt(sf[6], 10), sf[7] ? parseInt(sf[7], 10) : 0);
+      cur = { ts, who: sf[1].trim(), lines: [] };
+      continue;
+    }
+
+    const df = line.match(dateFirstNoSecRe);
+    if (df) {
+      flush();
+      const ts = parseTimestampSec(df[1]);
+      if (ts !== null) {
+        cur = { ts, who: df[2].trim(), lines: [] };
+        continue;
+      }
+    }
+
+    const st = line.match(senderTimeRe);
+    if (st) {
+      flush();
+      const ts = parseChineseTimeOnDate(
+        curDate[0],
+        curDate[1],
+        curDate[2],
+        st[2],
+        parseInt(st[3], 10),
+        parseInt(st[4], 10),
+        st[5] ? parseInt(st[5], 10) : 0,
+      );
+      cur = { ts, who: st[1].trim(), lines: [] };
+      continue;
+    }
+
+    if (cur) {
+      cur.lines.push(line);
+    }
+  }
+  flush();
+
+  if (items.length < 2) return null;
+
+  const distinct = Array.from(new Set(items.map((x) => x.who)));
+  const meSet = new Set(['我', 'me', 'self']);
+  if (!distinct.some((s) => meSet.has(s) || meSet.has(s.toLowerCase())) && distinct.length > 0) {
+    meSet.add(distinct[0]);
+  }
+  const messages: ChatMessage[] = items.slice(0, MAX_IMPORT_MESSAGES).map((it) => {
+    const cleanText = sanitizeControlChars(it.text);
+    return {
+      ts: it.ts,
+      sender: normalizeSender(it.who, meSet),
+      kind: normalizeKind('', cleanText),
+      text: cleanText,
+      duration: parseDurationSec(0, cleanText),
+    };
+  });
+  messages.sort((a, b) => a.ts - b.ts);
+  return {
+    title: fileName.replace(/\.[^.]+$/, ''),
+    me: '我',
+    them: distinct.find((s) => !meSet.has(s)) || '你',
+    sourceName: fileName,
+    detectedFormat: '微信合并转发文本',
+    messages,
+  };
+}
+
+/**
+ * 解析微信本地导出的 HTML 文件（如留痕 MemoTrace、WeFlow HTML、微信邮件 HTML 等）。
+ * 全程纯字符串本地提取，不执行 HTML 中的任何脚本，安全零 XSS 风险。
+ */
+function parseWechatHtml(rawHtml: string, fileName: string): ParsedChat | null {
+  // 1. 先尝试提取常见 HTML 导出中按区块排列的左右消息节点（含 class 标记 right/self/send 与时间戳）
+  const bodyOnly = rawHtml
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '\n')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '\n')
+    .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, '\n');
+
+  // 常见表格行 <tr><td>时间</td><td>发送方</td><td>内容</td></tr> 导出
+  const trMatches = bodyOnly.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi);
+  if (trMatches && trMatches.length >= 3) {
+    const tableItems: Array<{ ts: number; who: string; text: string }> = [];
+    for (const tr of trMatches) {
+      const cells = Array.from(tr.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)).map((m) =>
+        decodeHtmlEntities(m[1].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim(),
+      );
+      if (cells.length < 3) continue;
+      let ts: number | null = null;
+      let tsIdx = -1;
+      for (let i = 0; i < cells.length; i++) {
+        const parsed = parseTimestampSec(cells[i]);
+        if (parsed !== null) {
+          ts = parsed;
+          tsIdx = i;
+          break;
+        }
+      }
+      if (ts === null) continue;
+      const rest = cells.filter((_, i) => i !== tsIdx);
+      const who = rest[0] || 'them';
+      const text = rest.slice(1).join(' ').trim();
+      if (text) tableItems.push({ ts, who, text });
+    }
+    if (tableItems.length >= 2) {
+      const distinct = Array.from(new Set(tableItems.map((x) => x.who)));
+      const meSet = new Set(['我', 'me', 'self', '1', 'true']);
+      if (!distinct.some((s) => meSet.has(s) || meSet.has(s.toLowerCase())) && distinct.length > 0) {
+        meSet.add(distinct[0]);
+      }
+      const messages: ChatMessage[] = tableItems.slice(0, MAX_IMPORT_MESSAGES).map((it) => {
+        const cleanText = sanitizeControlChars(it.text);
+        return {
+          ts: it.ts,
+          sender: normalizeSender(it.who, meSet),
+          kind: normalizeKind('', cleanText),
+          text: cleanText,
+          duration: parseDurationSec(0, cleanText),
+        };
+      });
+      messages.sort((a, b) => a.ts - b.ts);
+      return {
+        title: fileName.replace(/\.[^.]+$/, ''),
+        me: '我',
+        them: distinct.find((s) => !meSet.has(s)) || '你',
+        sourceName: fileName,
+        detectedFormat: '微信导出 HTML',
+        messages,
+      };
+    }
+  }
+
+  // 2. 通用块级去标签转纯文本，交给微信合并转发 / 多行 / 单行解析器
+  const plain = decodeHtmlEntities(
+    bodyOnly
+      .replace(/<(?:br|\/p|\/div|\/li|\/tr|\/h[1-6]|hr)\b[^>]*>/gi, '\n')
+      .replace(/<[^>]+>/g, ' '),
+  )
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+
+  if (plain.length < 3) return null;
+
+  const byForward = parseWechatForwardText(plain, fileName);
+  if (byForward) return { ...byForward, detectedFormat: '微信导出 HTML' };
+
+  const byQq = parseQqMultilineTxt(plain, fileName);
+  if (byQq) return { ...byQq, detectedFormat: '微信导出 HTML' };
+
+  return null;
+}
+
 function parseQqMultilineTxt(lines: string[], fileName: string): ParsedChat | null {
   // QQ 电脑端消息管理器官方导出格式：
   // 2026-09-20 22:15:03 昵称(12345678)   或   2026-09-20 22:15:03 昵称<email>
@@ -263,6 +490,14 @@ export function swapChatSenders(chat: ParsedChat): ParsedChat {
 export function parseChatContent(content: string, fileName = 'imported.json'): ParsedChat {
   const trimmed = content.replace(/^\uFEFF/, '').trim();
   if (!trimmed) throw new Error('内容为空，请拖入聊天文件或粘贴聊天文本');
+
+  // 0. HTML 导出文件（微信本地导出的 .html / .htm 或邮件 HTML）
+  const lowerName = fileName.toLowerCase();
+  if (lowerName.endsWith('.html') || lowerName.endsWith('.htm') || /^<!doctype\s+html|^<html\b|<div\b[^>]*class=/i.test(trimmed)) {
+    const htmlParsed = parseWechatHtml(trimmed, fileName);
+    if (htmlParsed) return htmlParsed;
+    throw new Error('未能从该 HTML 中识别出聊天记录，请确认是包含时间、发送方与消息正文的聊天导出 HTML 文件。');
+  }
 
   // 1. JSON（chatviz/v1、Telegram 官方 result.json、以及主流本地导出 JSON）
   // 注意：WhatsApp 纯文本可能以 "[2026/09/20, ..." 开头，不能误判为 JSON 数组
@@ -443,8 +678,12 @@ export function parseChatContent(content: string, fileName = 'imported.json'): P
   const qqParsed = parseQqMultilineTxt(lines, fileName);
   if (qqParsed) return qqParsed;
 
+  // 5. 微信合并转发邮件 / 复制文本格式
+  const wxParsed = parseWechatForwardText(lines, fileName);
+  if (wxParsed) return wxParsed;
+
   throw new Error(
-    '暂未识别出聊天记录格式。请点击「3 分钟导入教程」查看 QQ / Telegram / CSV / 粘贴文本的规范写法，或下载标准 CSV 模板参考。',
+    '暂未识别出聊天记录格式。请点击「3 分钟导入教程」查看微信合并转发 / 本地导出 HTML、CSV、JSON / QQ TXT 的导入方式，或下载标准 CSV 模板参考。',
   );
 }
 

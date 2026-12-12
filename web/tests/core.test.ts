@@ -120,6 +120,35 @@ test('多格式聊天记录本地解析（JSON / 中文表头 CSV / 纯文本 TX
   assert.equal(thirdPartyCsv.messages.length, 2);
   assert.equal(thirdPartyCsv.messages[0].sender, 'me');
   assert.equal(thirdPartyCsv.messages[1].kind, 'sticker');
+
+  // 微信合并转发到邮箱 / 复制文本格式
+  const wxForward = parseChatContent(
+    '小林与阿柚的聊天记录\n————— 2026年9月20日 —————\n小林 22:15\n今天累死了\n阿柚 下午10:16\n摸摸头早点睡\n小林 22:30\n晚安\n',
+    'wechat-forward.txt',
+  );
+  assert.equal(wxForward.messages.length, 3);
+  assert.equal(wxForward.detectedFormat, '微信合并转发文本');
+  assert.equal(wxForward.messages[2].text, '晚安');
+
+  // 微信本地导出 HTML（块级结构 + 表格结构）
+  const wxHtmlBlock = parseChatContent(
+    '<!doctype html><html><head><title>聊天记录</title><script>alert(1)</script></head><body>' +
+      '<div>2026年9月20日</div><div>小林 22:15</div><div><p>到家了吗</p></div>' +
+      '<div>阿柚 22:16</div><div><p>刚进门 &amp; 准备洗澡</p></div></body></html>',
+    'wechat-export.html',
+  );
+  assert.equal(wxHtmlBlock.messages.length, 2);
+  assert.equal(wxHtmlBlock.detectedFormat, '微信导出 HTML');
+  assert.equal(wxHtmlBlock.messages[1].text, '刚进门 & 准备洗澡');
+
+  const wxHtmlTable = parseChatContent(
+    '<html><body><table><tr><th>时间</th><th>发送方</th><th>内容</th></tr>' +
+      '<tr><td>2026-09-20 21:00:00</td><td>我</td><td>吃晚饭没</td></tr>' +
+      '<tr><td>2026-09-20 21:00:15</td><td>对方</td><td>刚吃饱</td></tr></table></body></html>',
+    'wechat-table.html',
+  );
+  assert.equal(wxHtmlTable.messages.length, 2);
+  assert.equal(wxHtmlTable.messages[0].sender, 'me');
 });
 
 test('多关系分析、脱敏分享与单文件离线 HTML 零外链校验', () => {

@@ -52,13 +52,22 @@ const parseCustomEvents = (raw: string): Array<{ date: string; label: string }> 
     .filter((x): x is { date: string; label: string } => Boolean(x));
 
 const SAMPLE_PASTE_TEXT = [
-  '2026-09-20 08:10:02 我: 早安呀，醒了吗',
-  '2026-09-20 08:10:09 你: 刚睁眼哈哈哈',
-  '2026-09-20 22:30:00 我: 晚安早点睡',
-  '2026-09-20 23:25:14 你: 我还没睡着，在想明天吃什么',
-  '2026-09-20 23:25:20 我: 哈哈我也没睡，去吃火锅吧',
-  '2026-09-21 09:00:05 你: 起床啦小土豆',
-  '2026-09-21 21:15:00 我: 通话时长 45:20',
+  '————— 2026年9月20日 —————',
+  '我 08:10',
+  '早安呀，醒了吗',
+  '你 08:10',
+  '刚睁眼哈哈哈',
+  '我 22:30',
+  '晚安早点睡',
+  '你 23:25',
+  '我还没睡着，在想明天吃什么',
+  '我 23:25',
+  '哈哈我也没睡，去吃火锅吧',
+  '————— 2026年9月21日 —————',
+  '你 09:00',
+  '起床啦小土豆',
+  '我 21:15',
+  '通话时长 45:20',
 ].join('\n');
 
 export const App: React.FC = () => {
@@ -531,14 +540,14 @@ export const App: React.FC = () => {
                       <line x1="12" y1="3" x2="12" y2="15" />
                     </svg>
                   </div>
-                  <div className="drop-title">把聊天记录文件拖到这里，或点击选择</div>
+                  <div className="drop-title">把微信 / QQ / Telegram 等聊天文件拖到这里</div>
                   <div className="drop-hint">
-                    自动识别 QQ 导出的 TXT、Telegram JSON、WhatsApp TXT，以及各类常见 CSV / JSON 备份
+                    支持微信（本地导出的 HTML / CSV / JSON / TXT）、QQ 官方 TXT、Telegram JSON、WhatsApp TXT；手机微信可切上方「直接粘贴文字」
                   </div>
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".json,.csv,.txt"
+                    accept=".json,.csv,.txt,.html,.htm"
                     style={{ display: 'none' }}
                     onChange={(e) => {
                       const f = e.target.files?.[0];
@@ -561,7 +570,7 @@ export const App: React.FC = () => {
                     rows={5}
                     value={pasteText}
                     onChange={(e) => setPasteText(e.target.value)}
-                    placeholder={`直接粘贴聊天文字（支持 QQ 多行格式或每行一条）：\n2026-09-20 22:15:03 我: 晚安\n2026-09-20 22:15:10 你: 晚安呀`}
+                    placeholder={`直接粘贴微信「合并转发」正文或 QQ 文本：\n————— 2026年9月20日 —————\n我 22:15\n今天累死了\n你 22:16\n摸摸头早点睡`}
                   />
                 </div>
                 <div style={{ display: 'flex', gap: 8 }}>
