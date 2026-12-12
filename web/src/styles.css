@@ -321,6 +321,10 @@ button, input, select, textarea { font-family: inherit; }
   padding: 2px 8px;
   border-radius: 999px;
   cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 .ok-tag {
   font-size: 10.5px;
@@ -329,6 +333,10 @@ button, input, select, textarea { font-family: inherit; }
   background: #E8F5F1;
   padding: 2px 8px;
   border-radius: 999px;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 
 /* 主题选择卡片 */

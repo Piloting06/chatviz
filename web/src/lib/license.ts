@@ -1,10 +1,10 @@
 /**
- * ChatViz 浏览器端 100% 离线卡密验真与精准权益映射引擎（ECDSA P-256）。
+ * ChatViz 浏览器端 100% 离线卡密验真与 3 档服务精准权益引擎（ECDSA P-256）。
  *
- * 原则：买了什么服务，就精准解锁什么服务。
- * - 公钥内嵌前端，验真全程在浏览器 Web Crypto API 本地完成，断网亦可毫秒级验证；
- * - 私钥仅保存在作者本机，前端无法伪造任何高阶档位或单项权益；
- * - 支持多张卡密叠加（例如先买 LITE 轻享版，后续加购 ADD_HTML 或升级 PRO，系统自动合并权益并集）。
+ * 极简 3 档服务（买了哪一档，就精准解锁哪一档，支持后续补高档位卡密无缝升级）：
+ *  1. LITE（¥9.9） 轻享纪念版：1080px 无水印高清长图 + 朋友圈 6 张脱敏卡片
+ *  2. PRO （¥19.9）完整工作室版：含轻享版 + 全 5 套配色 + 单文件离线交互 HTML + 分节单卡 + 去页脚水印
+ *  3. GIFT（¥29.9）跨年典藏礼盒版：含完整版 + 2026 印刷级 A5 纪念册 + 9:16 竖屏封面 + 自定义事件与反差文案
  */
 
 export const PUBLIC_SPKI_B64 =
@@ -21,15 +21,7 @@ export type EntitlementKey =
   | 'vertical_cover'
   | 'custom_story';
 
-export interface EntitlementSpec {
-  key: EntitlementKey;
-  bit: number;
-  name: string;
-  shortDesc: string;
-  minSku: SkuCode;
-}
-
-export type SkuCode = 'LITE' | 'PRO' | 'GIFT' | 'ADD_HTML' | 'ADD_THEMES' | 'ADD_GIFT';
+export type SkuCode = 'LITE' | 'PRO' | 'GIFT';
 
 export interface SkuSpec {
   id: number;
@@ -38,94 +30,28 @@ export interface SkuSpec {
   badge: string;
   price: string;
   tagline: string;
+  summary: string;
   mask: number;
-  isAddon: boolean;
   highlights: string[];
 }
 
-export const ENTITLEMENTS: readonly EntitlementSpec[] = [
-  {
-    key: 'hd_poster',
-    bit: 1 << 0,
-    name: '1080px 无水印高清长图',
-    shortDesc: '导出手机原图直读的 1080px 竖版叙事长图，彻底去除预览水印',
-    minSku: 'LITE',
-  },
-  {
-    key: 'moments_6',
-    bit: 1 << 1,
-    name: '朋友圈 / 小红书 6 张脱敏卡片',
-    shortDesc: '4:5 免裁切（1080×1350）自动打码 + 只写到月，支持单张或 ZIP 一键打包',
-    minSku: 'LITE',
-  },
-  {
-    key: 'all_themes',
-    bit: 1 << 2,
-    name: '全 5 套编辑部配色（含 2026 跨年限定）',
-    shortDesc: '自由切换樱粉、青墨、暖茶、靛蓝与 2026 跨年限定「鎏金绯红」',
-    minSku: 'PRO',
-  },
-  {
-    key: 'interactive_html',
-    bit: 1 << 3,
-    name: '单文件离线交互式 HTML 报告',
-    shortDesc: '发给对方断网双击即开，支持实时切主题、悬停看每日/每小时精确明细',
-    minSku: 'PRO',
-  },
-  {
-    key: 'section_cards',
-    bit: 1 << 4,
-    name: '全部 10+ 张分节单卡打包下载',
-    shortDesc: '每一节独立成图，方便挑最扎心的几张单独发朋友圈或私聊',
-    minSku: 'PRO',
-  },
-  {
-    key: 'custom_cta',
-    bit: 1 << 5,
-    name: '自定义 / 隐藏页脚水印与精细脱敏',
-    shortDesc: '可完全隐藏或改写卡片页脚文案，自由追加必打码词与精确日期开关',
-    minSku: 'PRO',
-  },
-  {
-    key: 'keepsake_pdf',
-    bit: 1 << 6,
-    name: '2026 跨年纪念册印刷级 PDF 排版',
-    shortDesc: '专为实体打印/折页明信片优化的 A5 纪念册排版视图，一键打印装订送礼',
-    minSku: 'GIFT',
-  },
-  {
-    key: 'vertical_cover',
-    bit: 1 << 7,
-    name: '9:16 小红书 / 抖音竖屏封面卡',
-    shortDesc: '1080×1920 竖屏故事/封面高清卡，自带反差大字与杂志留白',
-    minSku: 'GIFT',
-  },
-  {
-    key: 'custom_story',
-    bit: 1 << 8,
-    name: '自定义大事件标注与反差文案编辑',
-    shortDesc: '在日历与时间轴标出旅行/告白等重要日子，亲手改写开头反差金句',
-    minSku: 'GIFT',
-  },
-] as const;
+export const BIT_MAP: Record<EntitlementKey, { bit: number; minSku: SkuCode }> = {
+  hd_poster: { bit: 1 << 0, minSku: 'LITE' },
+  moments_6: { bit: 1 << 1, minSku: 'LITE' },
+  all_themes: { bit: 1 << 2, minSku: 'PRO' },
+  interactive_html: { bit: 1 << 3, minSku: 'PRO' },
+  section_cards: { bit: 1 << 4, minSku: 'PRO' },
+  custom_cta: { bit: 1 << 5, minSku: 'PRO' },
+  keepsake_pdf: { bit: 1 << 6, minSku: 'GIFT' },
+  vertical_cover: { bit: 1 << 7, minSku: 'GIFT' },
+  custom_story: { bit: 1 << 8, minSku: 'GIFT' },
+};
 
-export const ENTITLEMENT_MAP: Record<EntitlementKey, EntitlementSpec> = Object.fromEntries(
-  ENTITLEMENTS.map((e) => [e.key, e]),
-) as Record<EntitlementKey, EntitlementSpec>;
-
-const BIT_HD_POSTER = 1 << 0;
-const BIT_MOMENTS_6 = 1 << 1;
-const BIT_ALL_THEMES = 1 << 2;
-const BIT_INTERACTIVE_HTML = 1 << 3;
-const BIT_SECTION_CARDS = 1 << 4;
-const BIT_CUSTOM_CTA = 1 << 5;
-const BIT_KEEPSAKE_PDF = 1 << 6;
-const BIT_VERTICAL_COVER = 1 << 7;
-const BIT_CUSTOM_STORY = 1 << 8;
-
-const LITE_MASK = BIT_HD_POSTER | BIT_MOMENTS_6;
-const PRO_MASK = LITE_MASK | BIT_ALL_THEMES | BIT_INTERACTIVE_HTML | BIT_SECTION_CARDS | BIT_CUSTOM_CTA;
-const GIFT_MASK = PRO_MASK | BIT_KEEPSAKE_PDF | BIT_VERTICAL_COVER | BIT_CUSTOM_STORY;
+const LITE_MASK = BIT_MAP.hd_poster.bit | BIT_MAP.moments_6.bit;
+const PRO_MASK =
+  LITE_MASK | BIT_MAP.all_themes.bit | BIT_MAP.interactive_html.bit | BIT_MAP.section_cards.bit | BIT_MAP.custom_cta.bit;
+const GIFT_MASK =
+  PRO_MASK | BIT_MAP.keepsake_pdf.bit | BIT_MAP.vertical_cover.bit | BIT_MAP.custom_story.bit;
 
 export const SKUS: Record<SkuCode, SkuSpec> = {
   LITE: {
@@ -135,12 +61,12 @@ export const SKUS: Record<SkuCode, SkuSpec> = {
     badge: '入门优选',
     price: '¥9.9',
     tagline: '适合发一次朋友圈 + 自己存一份高清长图',
+    summary: '1080px 无水印高清竖版长图 + 朋友圈 / 小红书 6 张自动打码卡片（ZIP 一键打包）+ 关系默认配色',
     mask: LITE_MASK,
-    isAddon: false,
     highlights: [
       '1080px 无水印高清竖版长图',
-      '朋友圈 / 小红书 6 张自动打码卡片（ZIP 打包）',
-      '全关系叙事 + 对应关系默认配色',
+      '朋友圈 / 小红书 6 张自动打码卡片（4:5 免裁切）',
+      '全关系适配（情侣 / 朋友 / 家人 / 同事）',
     ],
   },
   PRO: {
@@ -149,14 +75,14 @@ export const SKUS: Record<SkuCode, SkuSpec> = {
     name: '完整工作室版',
     badge: '最受欢迎',
     price: '¥19.9',
-    tagline: '无限次给对象、闺蜜、爸妈、同事都能做，含交互网页报告',
+    tagline: '送对象/闺蜜的互动网页报告 + 全套配色与单卡',
+    summary: '含轻享版全部 + 单文件离线交互式 HTML 报告 + 全 5 套编辑部配色（含跨年限定鎏金绯红）+ 全部分节单卡打包 + 自定义/隐藏页脚',
     mask: PRO_MASK,
-    isAddon: false,
     highlights: [
-      '包含轻享纪念版全部权益',
-      '全 5 套编辑部主题（含 2026 跨年限定鎏金绯红）',
-      '单文件离线交互式 HTML 报告（发给对方直接点开互动）',
-      '全部 10+ 张分节单卡打包 + 自由隐藏/改写页脚',
+      '包含「轻享纪念版」全部服务',
+      '单文件离线交互式 HTML 报告（发给对方断网也能互动）',
+      '全 5 套编辑部配色（含 2026 跨年限定鎏金绯红）',
+      '全部 10+ 张分节单卡打包 + 自定义或隐藏页脚',
     ],
   },
   GIFT: {
@@ -166,53 +92,20 @@ export const SKUS: Record<SkuCode, SkuSpec> = {
     badge: '送礼天花板',
     price: '¥29.9',
     tagline: '线上惊艳 + 线下可打印装订成实体纪念册',
+    summary: '含完整版全部 + 2026 印刷级 A5 纪念册 PDF 排版 + 9:16 小红书/抖音竖屏高清封面卡 + 自定义大事件标注与反差文案编辑',
     mask: GIFT_MASK,
-    isAddon: false,
     highlights: [
-      '包含完整工作室版全部权益',
-      '2026 跨年纪念册 A5 印刷级 PDF 排版视图',
-      '9:16 小红书 / 抖音竖屏高清封面卡',
+      '包含「完整工作室版」全部服务',
+      '2026 印刷级 A5 纪念册 PDF 排版（适合打印装订送礼）',
+      '9:16 小红书 / 抖音竖屏高清封面卡（1080×1920）',
       '自定义大事件标注 + 开头反差文案自由编辑',
     ],
   },
-  ADD_HTML: {
-    id: 11,
-    code: 'ADD_HTML',
-    name: '单项加购 · 离线交互 HTML',
-    badge: '单项包',
-    price: '¥9.9',
-    tagline: '已买轻享版？单独补购离线交互网页报告导出',
-    mask: BIT_INTERACTIVE_HTML,
-    isAddon: true,
-    highlights: ['单文件离线交互式 HTML 报告导出'],
-  },
-  ADD_THEMES: {
-    id: 12,
-    code: 'ADD_THEMES',
-    name: '单项加购 · 全主题 + 去页脚',
-    badge: '单项包',
-    price: '¥6.9',
-    tagline: '单独解锁全 5 套主题配色与自定义/隐藏页脚',
-    mask: BIT_ALL_THEMES | BIT_CUSTOM_CTA,
-    isAddon: true,
-    highlights: ['全 5 套编辑部配色（含跨年限定）', '自定义 / 隐藏页脚与精细打码'],
-  },
-  ADD_GIFT: {
-    id: 13,
-    code: 'ADD_GIFT',
-    name: '单项加购 · 礼盒印刷 + 9:16 封面',
-    badge: '升级包',
-    price: '¥12.9',
-    tagline: '已买完整版？补差价直升跨年典藏礼盒全功能',
-    mask: BIT_KEEPSAKE_PDF | BIT_VERTICAL_COVER | BIT_CUSTOM_STORY,
-    isAddon: true,
-    highlights: ['2026 跨年纪念册印刷级 PDF 排版', '9:16 竖屏高清封面卡', '自定义大事件与反差文案'],
-  },
 };
 
-const SKU_BY_ID: Record<number, SkuSpec> = Object.fromEntries(
-  Object.values(SKUS).map((s) => [s.id, s]),
-);
+export const SKU_LIST: readonly SkuSpec[] = [SKUS.LITE, SKUS.PRO, SKUS.GIFT];
+
+const SKU_BY_ID: Record<number, SkuSpec> = Object.fromEntries(SKU_LIST.map((s) => [s.id, s]));
 
 export interface VerifiedLicense {
   key: string;
@@ -300,7 +193,7 @@ export async function verifyLicenseKey(rawKey: string): Promise<VerifiedLicense>
   return {
     key: cleaned,
     sku: spec ? spec.code : 'PRO',
-    skuName: spec ? spec.name : '定制权益包',
+    skuName: spec ? spec.name : '完整工作室版',
     mask,
     serial,
     ym,
@@ -313,19 +206,23 @@ export function computeWalletMask(licenses: readonly VerifiedLicense[]): number 
 }
 
 export function hasEntitlement(wallet: WalletState, key: EntitlementKey): boolean {
-  const spec = ENTITLEMENT_MAP[key];
-  return (wallet.mask & spec.bit) === spec.bit;
+  const bit = BIT_MAP[key].bit;
+  return (wallet.mask & bit) === bit;
 }
 
-export function listUnlockedEntitlements(wallet: WalletState): EntitlementSpec[] {
-  return ENTITLEMENTS.filter((e) => hasEntitlement(wallet, e.key));
+export function hasSku(wallet: WalletState, code: SkuCode): boolean {
+  const mask = SKUS[code].mask;
+  return (wallet.mask & mask) === mask;
+}
+
+export function unlockedSkuCount(wallet: WalletState): number {
+  return SKU_LIST.filter((s) => hasSku(wallet, s.code)).length;
 }
 
 export function highestTierLabel(wallet: WalletState): string {
-  if ((wallet.mask & GIFT_MASK) === GIFT_MASK) return '跨年典藏礼盒版（全权益已解锁）';
-  if ((wallet.mask & PRO_MASK) === PRO_MASK) return '完整工作室版';
-  if ((wallet.mask & LITE_MASK) === LITE_MASK) return '轻享纪念版';
-  if (wallet.mask > 0) return `已解锁 ${listUnlockedEntitlements(wallet).length} 项单项服务`;
+  if (hasSku(wallet, 'GIFT')) return '跨年典藏礼盒版（已全解锁）';
+  if (hasSku(wallet, 'PRO')) return '完整工作室版';
+  if (hasSku(wallet, 'LITE')) return '轻享纪念版';
   return '免费在线预览版';
 }
 
@@ -347,7 +244,7 @@ export function saveWallet(wallet: WalletState): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ licenses: wallet.licenses }));
   } catch {
-    // 隐私无痕模式下忽略存储异常
+    // 隐私模式下忽略存储异常
   }
 }
 

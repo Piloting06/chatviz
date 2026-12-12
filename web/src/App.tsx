@@ -10,12 +10,13 @@ import {
 import { buildKeepsakeBookletHtml, buildStandaloneInteractiveHtml } from './lib/htmlExport';
 import {
   clearWallet,
-  ENTITLEMENTS,
   hasEntitlement,
+  hasSku,
   highestTierLabel,
   loadWallet,
   redeemIntoWallet,
-  SKUS,
+  SKU_LIST,
+  unlockedSkuCount,
   type EntitlementKey,
   type WalletState,
 } from './lib/license';
@@ -395,7 +396,7 @@ export const App: React.FC = () => {
       title: '导出单文件离线交互式 HTML 报告',
       desc: '断网双击即开，实时切 5 套主题、悬停看明细',
       onClick: exportInteractiveHtml,
-      minSku: '完整版 ¥19.9 / 单项 ¥9.9',
+      minSku: '完整版 ¥19.9',
     },
     {
       key: 'section_cards',
@@ -409,14 +410,14 @@ export const App: React.FC = () => {
       title: '导出 9:16 竖屏高清封面卡（1080×1920）',
       desc: '小红书 / 抖音专属杂志封面尺寸',
       onClick: exportVerticalCover,
-      minSku: '礼盒版 ¥29.9 / 加购 ¥12.9',
+      minSku: '礼盒版 ¥29.9',
     },
     {
       key: 'keepsake_pdf',
       title: '生成 2026 印刷级 A5 纪念册（PDF 排版）',
       desc: '带扉页与分页，适合线下打印装订送礼',
       onClick: exportKeepsakeBooklet,
-      minSku: '礼盒版 ¥29.9 / 加购 ¥12.9',
+      minSku: '礼盒版 ¥29.9',
     },
   ];
 
@@ -705,7 +706,7 @@ export const App: React.FC = () => {
                       className={canCustomCta ? 'ok-tag' : 'lock-tag'}
                       onClick={() => !canCustomCta && openUnlock('custom_cta')}
                     >
-                      {canCustomCta ? '已解锁 ✓' : 'PRO / 主题包解锁 🔒'}
+                      {canCustomCta ? '已解锁 ✓' : '完整版 ¥19.9 解锁 🔒'}
                     </span>
                   </label>
                   <input
@@ -815,7 +816,7 @@ export const App: React.FC = () => {
                 导入与导出教程
               </button>
               <button className={`tab-btn ${tab === 'entitlements' ? 'active' : ''}`} onClick={() => setTab('entitlements')}>
-                我的已购服务（{ENTITLEMENTS.filter((e) => hasEntitlement(wallet, e.key)).length}/{ENTITLEMENTS.length}）
+                服务档位与权益（{unlockedSkuCount(wallet)}/3）
               </button>
             </div>
           </div>
@@ -823,7 +824,7 @@ export const App: React.FC = () => {
           {!activeThemeEntitled && tab !== 'guide' && tab !== 'entitlements' && (
             <div className="notice-banner">
               <span>
-                正在免费试看 <b>「{report.meta.themeKey}」</b> 主题效果；如需以该主题导出无水印高清成品，请解锁 <b>完整工作室版</b> 或 <b>全主题单项包</b>。
+                正在免费试看 <b>「{report.meta.themeKey}」</b> 主题效果；如需以该主题导出无水印高清成品，请解锁 <b>完整工作室版（¥19.9）</b>。
               </span>
               <button className="btn-accent" style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => openUnlock('all_themes')}>
                 去解锁该主题
@@ -888,36 +889,36 @@ export const App: React.FC = () => {
             <div className="panel" style={{ padding: 26 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                 <div>
-                  <h2 style={{ fontFamily: 'var(--serif)', margin: 0, fontSize: 25 }}>我的已购服务与权益清单</h2>
+                  <h2 style={{ fontFamily: 'var(--serif)', margin: 0, fontSize: 25 }}>3 档服务与已解锁权益</h2>
                   <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 4 }}>
-                    当前档位：<b>{highestTierLabel(wallet)}</b> · 离线公钥验真，买了什么就精准亮起什么
+                    当前档位：<b>{highestTierLabel(wallet)}</b> · 离线公钥验真，买哪档就精准解锁哪档
                   </div>
                 </div>
-                <button className="btn-accent" onClick={() => openUnlock(null)}>输入新卡密 / 升级补差</button>
+                <button className="btn-accent" onClick={() => openUnlock(null)}>输入卡密 / 升级档位</button>
               </div>
               <table className="ent-table">
                 <thead>
                   <tr>
-                    <th>服务项目</th>
-                    <th>具体交付内容</th>
-                    <th>对应套餐</th>
-                    <th>状态</th>
+                    <th style={{ width: '20%' }}>服务档位</th>
+                    <th>包含内容</th>
+                    <th style={{ width: '12%' }}>价格</th>
+                    <th style={{ width: '16%' }}>状态</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {ENTITLEMENTS.map((ent) => {
-                    const ok = hasEntitlement(wallet, ent.key);
+                  {SKU_LIST.map((sku) => {
+                    const ok = hasSku(wallet, sku.code);
                     return (
-                      <tr key={ent.key}>
-                        <td><strong>{ent.name}</strong></td>
-                        <td style={{ color: 'var(--muted)' }}>{ent.shortDesc}</td>
-                        <td>{SKUS[ent.minSku].name}（{SKUS[ent.minSku].price}）</td>
+                      <tr key={sku.code}>
+                        <td><strong>{sku.name}</strong></td>
+                        <td style={{ color: 'var(--muted)', lineHeight: 1.6 }}>{sku.summary}</td>
+                        <td><strong>{sku.price}</strong></td>
                         <td>
                           {ok ? (
-                            <span className="ok-tag">已获得 ✓</span>
+                            <span className="ok-tag">已解锁 ✓</span>
                           ) : (
-                            <button className="lock-tag" style={{ border: 'none' }} onClick={() => openUnlock(ent.key)}>
-                              未解锁 · 去获取
+                            <button className="lock-tag" style={{ border: 'none' }} onClick={() => openUnlock(sku.code === 'LITE' ? 'hd_poster' : sku.code === 'PRO' ? 'interactive_html' : 'keepsake_pdf')}>
+                              未购买 · 去获取
                             </button>
                           )}
                         </td>

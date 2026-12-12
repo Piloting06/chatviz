@@ -1,22 +1,20 @@
 import React, { useState } from 'react';
 import {
-  ENTITLEMENTS,
-  hasEntitlement,
+  BIT_MAP,
+  hasSku,
   highestTierLabel,
+  SKU_LIST,
   SKUS,
   type EntitlementKey,
   type SkuCode,
   type WalletState,
 } from '../lib/license';
 
-// 哥在面包多 / 闲鱼上架后，把对应商品购买链接填到这里即可一键直跳自动发卡密
+// 哥在面包多 / 闲鱼上架这 3 档商品后，把购买链接填到这里即可一键直跳自动发卡密
 export const BUY_LINKS: Record<SkuCode, string> = {
   LITE: '',
   PRO: '',
   GIFT: '',
-  ADD_HTML: '',
-  ADD_THEMES: '',
-  ADD_GIFT: '',
 };
 
 interface Props {
@@ -38,9 +36,7 @@ export const EntitlementModal: React.FC<Props> = ({
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
 
-  const neededSku = highlightFeature
-    ? ENTITLEMENTS.find((e) => e.key === highlightFeature)?.minSku ?? 'PRO'
-    : null;
+  const neededSku: SkuCode | null = highlightFeature ? BIT_MAP[highlightFeature].minSku : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,16 +46,13 @@ export const EntitlementModal: React.FC<Props> = ({
     try {
       await onRedeem(inputKey);
       setInputKey('');
-      setFeedback({ ok: true, msg: '验真通过！对应服务的全部权益已立刻解锁（保存在本机浏览器，刷新不丢失）。' });
+      setFeedback({ ok: true, msg: '验真通过！对应档位的全部服务已立刻解锁（保存在本机浏览器，刷新不丢失）。' });
     } catch (err) {
       setFeedback({ ok: false, msg: err instanceof Error ? err.message : '卡密校验失败' });
     } finally {
       setBusy(false);
     }
   };
-
-  const mainSkus: SkuCode[] = ['LITE', 'PRO', 'GIFT'];
-  const addonSkus: SkuCode[] = ['ADD_HTML', 'ADD_THEMES', 'ADD_GIFT'];
 
   const openBuy = (code: SkuCode) => {
     const url = BUY_LINKS[code];
@@ -68,7 +61,7 @@ export const EntitlementModal: React.FC<Props> = ({
     } else {
       setFeedback({
         ok: true,
-        msg: `请联系作者或在小红书 / 面包多 / 闲鱼拍下「${SKUS[code].name}（${SKUS[code].price}）」，获取以 CV26- 开头的卡密后粘贴到上方即可秒解锁。`,
+        msg: `请在小红书 / 面包多 / 闲鱼拍下「${SKUS[code].name}（${SKUS[code].price}）」，拿到以 CV26- 开头的卡密后粘贴到上方即可秒解锁。`,
       });
     }
   };
@@ -78,10 +71,10 @@ export const EntitlementModal: React.FC<Props> = ({
       <div className="modal-box" onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
           <div>
-            <div style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 700 }}>按需解锁 · 买了什么服务，就精准获得什么服务</div>
-            <h2 style={{ fontFamily: 'var(--serif)', fontSize: 26, margin: '4px 0 4px' }}>卡密离线激活 & 服务权益对照</h2>
+            <div style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 700 }}>3 档服务一目了然 · 买了哪档就精准解锁哪档</div>
+            <h2 style={{ fontFamily: 'var(--serif)', fontSize: 26, margin: '4px 0 4px' }}>卡密离线激活 & 服务档位</h2>
             <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-              当前状态：<strong style={{ color: 'var(--ink)' }}>{highestTierLabel(wallet)}</strong> · 支持多张卡密叠加（如先买轻享版，后续可补单项包或升级）
+              当前状态：<strong style={{ color: 'var(--ink)' }}>{highestTierLabel(wallet)}</strong> · 买断一次，本机离线无限次生成
             </div>
           </div>
           <button className="btn-ghost" onClick={onClose}>关闭</button>
@@ -97,7 +90,7 @@ export const EntitlementModal: React.FC<Props> = ({
             disabled={busy}
           />
           <button type="submit" className="btn-accent" disabled={busy || !inputKey.trim()}>
-            {busy ? '离线验真中…' : '立即解锁对应服务'}
+            {busy ? '离线验真中…' : '立即解锁'}
           </button>
         </form>
 
@@ -108,7 +101,7 @@ export const EntitlementModal: React.FC<Props> = ({
               borderRadius: 10,
               fontSize: 12.5,
               marginBottom: 10,
-              background: feedback.ok ? '#E7F4F0' : '#FDECEC',
+              background: feedback.ok ? '#E8F5F1' : '#FDECEC',
               color: feedback.ok ? '#1F5C4F' : '#9B2626',
             }}
           >
@@ -139,22 +132,20 @@ export const EntitlementModal: React.FC<Props> = ({
           </div>
         )}
 
-        {/* 3 档主套餐 */}
-        <div style={{ fontSize: 13, fontWeight: 700, marginTop: 12 }}>方案档位（买断一次，本机无限次生成）</div>
+        {/* 3 档极简服务卡片 */}
         <div className="sku-grid">
-          {mainSkus.map((code) => {
-            const sku = SKUS[code];
-            const owned = (wallet.mask & sku.mask) === sku.mask;
-            const isNeeded = neededSku === code;
+          {SKU_LIST.map((sku) => {
+            const owned = hasSku(wallet, sku.code);
+            const isFocus = neededSku === sku.code || (!neededSku && sku.code === 'PRO');
             return (
-              <div key={code} className={`sku-card ${code === 'PRO' || isNeeded ? 'featured' : ''} ${owned ? 'owned' : ''}`}>
+              <div key={sku.code} className={`sku-card ${isFocus ? 'featured' : ''} ${owned ? 'owned' : ''}`}>
                 <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                    <strong style={{ fontSize: 15 }}>{sku.name}</strong>
-                    <span className={owned ? 'ok-tag' : 'lock-tag'}>{owned ? '已拥有 ✓' : sku.badge}</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 6 }}>
+                    <strong style={{ fontSize: 15.5 }}>{sku.name}</strong>
+                    <span className={owned ? 'ok-tag' : 'lock-tag'}>{owned ? '已解锁 ✓' : sku.badge}</span>
                   </div>
                   <div className="sku-price">{sku.price}</div>
-                  <div style={{ fontSize: 11.5, color: 'var(--muted)', margin: '4px 0 10px' }}>{sku.tagline}</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--muted)', margin: '4px 0 12px' }}>{sku.tagline}</div>
                   <ul className="sku-list">
                     {sku.highlights.map((h) => (
                       <li key={h}>{h}</li>
@@ -165,64 +156,35 @@ export const EntitlementModal: React.FC<Props> = ({
                   type="button"
                   className={owned ? 'btn-ghost' : 'btn-accent'}
                   style={{ width: '100%' }}
-                  onClick={() => openBuy(code)}
+                  onClick={() => openBuy(sku.code)}
                 >
-                  {owned ? '该档位服务已全部解锁' : `获取 ${sku.name} 卡密`}
+                  {owned ? '该档位已解锁 ✓' : `获取 ${sku.name}（${sku.price}）`}
                 </button>
               </div>
             );
           })}
         </div>
 
-        {/* 3 个单项加购包 */}
-        <div style={{ fontSize: 13, fontWeight: 700, marginTop: 18 }}>单项服务加购包（可与已有卡密叠加）</div>
-        <div className="sku-grid">
-          {addonSkus.map((code) => {
-            const sku = SKUS[code];
-            const owned = (wallet.mask & sku.mask) === sku.mask;
-            return (
-              <div key={code} className={`sku-card ${owned ? 'owned' : ''}`} style={{ padding: 13 }}>
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, minHeight: 38 }}>
-                    <strong style={{ fontSize: 13.5, lineHeight: 1.35 }}>{sku.name}</strong>
-                    <span style={{ fontWeight: 700, color: 'var(--accent)', whiteSpace: 'nowrap' }}>{sku.price}</span>
-                  </div>
-                  <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 5 }}>{sku.tagline}</div>
-                </div>
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  style={{ width: '100%' }}
-                  disabled={owned}
-                  onClick={() => openBuy(code)}
-                >
-                  {owned ? '已解锁 ✓' : '获取单项加购卡密'}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* 9 项原子权益精确对照表 */}
-        <div style={{ fontSize: 13, fontWeight: 700, marginTop: 20 }}>全部 9 项服务精确解锁状态</div>
+        {/* 3 档精确状态对照表 */}
+        <div style={{ fontSize: 13, fontWeight: 700, marginTop: 20 }}>3 档服务解锁状态</div>
         <table className="ent-table">
           <thead>
             <tr>
-              <th>服务项目</th>
+              <th style={{ width: '20%' }}>服务档位</th>
               <th>包含内容</th>
-              <th>所需最低档位</th>
-              <th>当前状态</th>
+              <th style={{ width: '12%' }}>价格</th>
+              <th style={{ width: '15%' }}>当前状态</th>
             </tr>
           </thead>
           <tbody>
-            {ENTITLEMENTS.map((ent) => {
-              const unlocked = hasEntitlement(wallet, ent.key);
-              const isFocus = highlightFeature === ent.key;
+            {SKU_LIST.map((sku) => {
+              const unlocked = hasSku(wallet, sku.code);
+              const isFocus = neededSku === sku.code;
               return (
-                <tr key={ent.key} style={isFocus ? { background: 'var(--accent-pale)' } : undefined}>
-                  <td><strong>{ent.name}</strong></td>
-                  <td style={{ color: 'var(--muted)' }}>{ent.shortDesc}</td>
-                  <td>{SKUS[ent.minSku].name}（{SKUS[ent.minSku].price}）</td>
+                <tr key={sku.code} style={isFocus ? { background: 'var(--accent-pale)' } : undefined}>
+                  <td><strong>{sku.name}</strong></td>
+                  <td style={{ color: 'var(--muted)', lineHeight: 1.55 }}>{sku.summary}</td>
+                  <td><strong>{sku.price}</strong></td>
                   <td>
                     <span className={unlocked ? 'ok-tag' : 'lock-tag'}>
                       {unlocked ? '已解锁 ✓' : '未购买 🔒'}

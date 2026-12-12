@@ -47,9 +47,6 @@ SKUS = {
     "LITE": (1, LITE_MASK, "轻享纪念版（¥9.9）"),
     "PRO": (2, PRO_MASK, "完整工作室版（¥19.9）"),
     "GIFT": (3, GIFT_MASK, "跨年典藏礼盒版（¥29.9）"),
-    "ADD_HTML": (11, BIT_INTERACTIVE_HTML, "单项加购：离线交互 HTML 报告（¥9.9）"),
-    "ADD_THEMES": (12, BIT_ALL_THEMES | BIT_CUSTOM_CTA, "单项加购：全 5 套主题 + 去页脚水印（¥6.9）"),
-    "ADD_GIFT": (13, BIT_KEEPSAKE_PDF | BIT_VERTICAL_COVER | BIT_CUSTOM_STORY, "单项加购：跨年礼盒排版 + 9:16 封面（¥12.9）"),
 }
 SKU_BY_ID = {v[0]: (k, v[1], v[2]) for k, v in SKUS.items()}
 

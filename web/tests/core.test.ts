@@ -14,9 +14,9 @@ function mintKey(sku: string): string {
   return execFileSync('python3', [KEYGEN, '--sku', sku, '--count', '1'], { encoding: 'utf-8' }).trim();
 }
 
-test('Python ECDSA 签发与浏览器 Web Crypto 离线验真 + 精准权益对照', async () => {
+test('Python ECDSA 签发与浏览器 Web Crypto 离线验真 + 3 档精准权益对照', async () => {
   const liteKey = mintKey('LITE');
-  const addHtmlKey = mintKey('ADD_HTML');
+  const proKey = mintKey('PRO');
   const giftKey = mintKey('GIFT');
 
   const lite = await verifyLicenseKey(liteKey);
@@ -28,14 +28,15 @@ test('Python ECDSA 签发与浏览器 Web Crypto 离线验真 + 精准权益对�
   assert.equal(hasEntitlement(wLite, 'all_themes'), false);
   assert.equal(hasEntitlement(wLite, 'keepsake_pdf'), false);
 
-  // 叠加单项加购包 ADD_HTML：只多解锁 interactive_html，其余未买项依然锁定
-  const addHtml = await verifyLicenseKey(addHtmlKey);
-  const wStack: WalletState = { licenses: [lite, addHtml], mask: computeWalletMask([lite, addHtml]) };
-  assert.equal(hasEntitlement(wStack, 'interactive_html'), true);
-  assert.equal(hasEntitlement(wStack, 'hd_poster'), true);
-  assert.equal(hasEntitlement(wStack, 'keepsake_pdf'), false);
+  // 升级 PRO（¥19.9）：解锁交互 HTML + 全 5 套主题 + 分节单卡 + 自定义页脚，礼盒专属项保持锁定
+  const pro = await verifyLicenseKey(proKey);
+  const wPro: WalletState = { licenses: [lite, pro], mask: computeWalletMask([lite, pro]) };
+  assert.equal(hasEntitlement(wPro, 'interactive_html'), true);
+  assert.equal(hasEntitlement(wPro, 'all_themes'), true);
+  assert.equal(hasEntitlement(wPro, 'section_cards'), true);
+  assert.equal(hasEntitlement(wPro, 'keepsake_pdf'), false);
 
-  // GIFT 典藏礼盒解锁全 9 项
+  // GIFT（¥29.9）典藏礼盒全解锁
   const gift = await verifyLicenseKey(giftKey);
   const wGift: WalletState = { licenses: [gift], mask: computeWalletMask([gift]) };
   assert.equal(hasEntitlement(wGift, 'keepsake_pdf'), true);
