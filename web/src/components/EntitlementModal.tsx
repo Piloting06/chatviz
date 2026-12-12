@@ -80,6 +80,10 @@ export const EntitlementModal: React.FC<Props> = ({
           <button className="btn-ghost" onClick={onClose}>关闭</button>
         </div>
 
+        <div className="try-first-banner">
+          <strong>先试后买更安心：</strong>建议先在主页面免费导入你的聊天记录，确认排版、反差和人格签效果满意后再拍卡密；离线虚拟卡密一经签发不支持退换，但永久有效且支持无限次本地生成。
+        </div>
+
         {/* 离线卡密激活区 */}
         <form className="redeem-bar" onSubmit={handleSubmit}>
           <input

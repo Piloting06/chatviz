@@ -162,6 +162,11 @@ export interface ReportSection {
   slug: string;
 }
 
+export interface PersonaProfile {
+  me: string[];
+  them: string[];
+}
+
 export interface ReportModel {
   meta: {
     relation: RelationProfile['key'];
@@ -181,6 +186,7 @@ export interface ReportModel {
     title: string;
     numbers: Array<{ num: string; label: string }>;
   };
+  personas: PersonaProfile;
   hooks: string[];
   sections: Record<string, ReportSection>;
   sectionOrder: string[];
@@ -829,6 +835,66 @@ export function buildReport(chat: ParsedChat, config: StoryConfig): ReportModel 
 
   const finalHooks = (config.customHooks.length ? config.customHooks : autoHooks).slice(0, 8).map(clean);
 
+  // 14.5 双人聊天人格签（基于真实统计指标零成本生成，每侧 2–3 个高传播标签）
+  const meTags: string[] = [];
+  const themTags: string[] = [];
+  const pushTag = (arr: string[], tag: string) => {
+    if (tag && !arr.includes(tag) && arr.length < 3) arr.push(tag);
+  };
+
+  if (latency) {
+    if (latency.meMedian <= 15) pushTag(meTags, `${fmtSec(latency.meMedian)}秒回选手`);
+    else if (latency.meMean > latency.meMedian * 3) pushTag(meTags, '偶尔失联星人');
+    if (latency.themMedian <= 15) pushTag(themTags, `${fmtSec(latency.themMedian)}秒回选手`);
+    else if (latency.themMean > latency.themMedian * 3) pushTag(themTags, '偶尔失联星人');
+  }
+  if (gnRowsRaw.length >= 4 && gnAgain >= 3) {
+    const gnMe = gnRowsRaw.filter((r) => r.who === 'me').length;
+    const gnThem = gnRowsRaw.length - gnMe;
+    if (gnMe >= gnThem) pushTag(meTags, '嘴硬晚安派');
+    else pushTag(themTags, '嘴硬晚安派');
+  }
+  if (totalLast >= 6) {
+    const meLastPct = lastCounts.me / totalLast;
+    if (meLastPct >= 0.6) pushTag(meTags, '睡前收尾担当');
+    else if (meLastPct <= 0.4) pushTag(themTags, '睡前收尾担当');
+  }
+  const totalFirst = firstCounts.me + firstCounts.them;
+  if (totalFirst >= 6) {
+    const meFirstPct = firstCounts.me / totalFirst;
+    if (meFirstPct >= 0.6) pushTag(meTags, '主动破冰官');
+    else if (meFirstPct <= 0.4) pushTag(themTags, '主动破冰官');
+  }
+  if (kinds.text.me > kinds.text.them * 1.12) pushTag(meTags, '打字输出机');
+  else if (kinds.text.them > kinds.text.me * 1.12) pushTag(themTags, '打字输出机');
+  if (kinds.sticker.them > kinds.sticker.me * 1.12) pushTag(themTags, '表情包富翁');
+  else if (kinds.sticker.me > kinds.sticker.them * 1.12) pushTag(meTags, '表情包富翁');
+  if (sorry.me >= 8 && sorry.me > sorry.them * 1.6) pushTag(meTags, '先低头选手');
+  else if (sorry.them >= 8 && sorry.them > sorry.me * 1.6) pushTag(themTags, '先低头选手');
+  if (catchItems.length > 0) {
+    if (catchItems[0].origin === 'me') pushTag(meTags, '口头禅传染源');
+    else pushTag(themTags, '口头禅传染源');
+  }
+  if (rel.key === '同事') {
+    const wdAvg = enriched.filter((m) => m.wd < 5).length / Math.max(1, calDays.filter((d) => d.weekday < 5).length);
+    const weAvg = enriched.filter((m) => m.wd >= 5).length / Math.max(1, calDays.filter((d) => d.weekday >= 5).length);
+    if (wdAvg > weAvg * 1.6) {
+      pushTag(meTags, '周末装死搭档');
+      pushTag(themTags, '工作日秒回战友');
+    }
+  }
+  if (peakHour >= 22 || peakHour <= 1) {
+    pushTag(meTags, '深夜话痨');
+    pushTag(themTags, '熬夜陪聊员');
+  }
+  if (meTags.length < 2) pushTag(meTags, '日常分享欲拉满');
+  if (themTags.length < 2) pushTag(themTags, '稳定接梗搭子');
+
+  const personas: PersonaProfile = {
+    me: meTags.slice(0, 3).map(clean),
+    them: themTags.slice(0, 3).map(clean),
+  };
+
   // 15. 各节标题与图注
   const sections: Record<string, ReportSection> = {};
   const be = hideDates ? '在' : '是';
@@ -1032,6 +1098,7 @@ export function buildReport(chat: ParsedChat, config: StoryConfig): ReportModel 
       title,
       numbers: numbers.slice(0, 4),
     },
+    personas,
     hooks: finalHooks,
     sections,
     sectionOrder,

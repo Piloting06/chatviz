@@ -617,6 +617,49 @@ function sectionChartHeight(report: ReportModel, key: string): number {
 // 1. 高清竖版长图（1080px 无水印 / 720px 带水印免费预览）
 // ---------------------------------------------------------------
 
+function drawPersonaBlock(
+  ctx: CanvasRenderingContext2D,
+  report: ReportModel,
+  x: number,
+  y: number,
+  maxW: number,
+  compact = false,
+): number {
+  const t = report.meta.palette;
+  const rows: Array<{ who: string; tags: string[]; fg: string; bg: string }> = [
+    { who: '我', tags: report.personas.me, fg: t.me, bg: t.mePale },
+    { who: report.meta.them, tags: report.personas.them, fg: t.accent, bg: t.accentPale },
+  ];
+  const fontSize = compact ? 21 : 23;
+  const pillH = compact ? 38 : 42;
+  const rowGap = compact ? 12 : 14;
+  let cy = y;
+  ctx.save();
+  ctx.textBaseline = 'middle';
+  for (const row of rows) {
+    ctx.font = `700 ${fontSize}px ${SANS}`;
+    ctx.fillStyle = row.fg;
+    ctx.textAlign = 'left';
+    const label = `${row.who}：`;
+    ctx.fillText(label, x, cy + pillH / 2);
+    let cx = x + ctx.measureText(label).width + 8;
+    ctx.font = `600 ${fontSize - 1}px ${SANS}`;
+    for (const tag of row.tags) {
+      const tw = ctx.measureText(tag).width + 26;
+      if (cx + tw > x + maxW) break;
+      ctx.fillStyle = row.bg;
+      roundRect(ctx, cx, cy, tw, pillH, pillH / 2);
+      ctx.fill();
+      ctx.fillStyle = row.fg;
+      ctx.fillText(tag, cx + 13, cy + pillH / 2);
+      cx += tw + 10;
+    }
+    cy += pillH + rowGap;
+  }
+  ctx.restore();
+  return cy - y;
+}
+
 export function renderLongPosterCanvas(
   report: ReportModel,
   opts: { width?: number; watermark?: boolean } = {},
@@ -632,7 +675,7 @@ export function renderLongPosterCanvas(
   const probe = document.createElement('canvas');
   const pctx = probe.getContext('2d')!;
   let totalH = 76;
-  totalH += 44 + 86 + 320; // dates + title + 4 KPIs
+  totalH += 44 + 86 + 320 + 134; // dates + title + 4 KPIs + persona block
   if (report.hooks.length) {
     pctx.font = `400 30px ${SANS}`;
     totalH += 56;
@@ -688,6 +731,9 @@ export function renderLongPosterCanvas(
     ctx.fillText(item.label, nx, ny + 86);
   });
   y += 312;
+
+  // 双人聊天人格签
+  y += drawPersonaBlock(ctx, report, M, y, CW, false) + 22;
 
   if (report.hooks.length) {
     ctx.fillStyle = t.accent;
@@ -809,30 +855,33 @@ export function renderMomentsCardCanvas(
       const col = i % 2;
       const row = Math.floor(i / 2);
       const nx = M + col * (CW / 2);
-      const ny = y + row * 158;
+      const ny = y + row * 144;
       ctx.fillStyle = i === 0 ? t.accent : t.ink;
-      ctx.font = `600 78px ${SERIF}`;
+      ctx.font = `600 74px ${SERIF}`;
       ctx.fillText(item.num, nx, ny);
       ctx.fillStyle = t.muted;
-      ctx.font = `400 24px ${SANS}`;
-      ctx.fillText(item.label, nx, ny + 88);
+      ctx.font = `400 23px ${SANS}`;
+      ctx.fillText(item.label, nx, ny + 84);
     });
-    y += 348;
+    y += 308;
+
+    // 封面双人人格签（朋友圈第 1/6 张高传播标签）
+    y += drawPersonaBlock(ctx, report, M, y, CW, true) + 18;
 
     const shown = report.hooks.slice(0, 5);
     if (shown.length) {
       ctx.fillStyle = t.accent;
       ctx.font = `700 24px ${SANS}`;
       ctx.fillText(`先看 ${shown.length} 个反差`, M, y);
-      y += 48;
+      y += 44;
       shown.forEach((hk, i) => {
         if (y > H - 150) return;
         ctx.fillStyle = t.accent;
-        ctx.font = `700 28px ${SERIF}`;
+        ctx.font = `700 27px ${SERIF}`;
         ctx.fillText(String(i + 1), M, y);
         ctx.fillStyle = t.ink;
-        ctx.font = `400 28px ${SANS}`;
-        y += drawWrapped(ctx, hk, M + 48, y, CW - 48, 42) + 16;
+        ctx.font = `400 27px ${SANS}`;
+        y += drawWrapped(ctx, hk, M + 46, y, CW - 46, 40) + 12;
       });
     }
   } else {
@@ -925,11 +974,14 @@ export function renderVerticalCoverCanvas(report: ReportModel): HTMLCanvasElemen
     ctx.font = `400 26px ${SANS}`;
     ctx.fillText(item.label, nx, ny + 96);
   });
-  y += 392;
+  y += 374;
+
+  // 双人聊天人格签
+  y += drawPersonaBlock(ctx, report, M, y, CW, false) + 20;
 
   // 迷你日历热力图镶嵌在封面中间
-  drawChart(ctx, report, 'calendar', M, y, CW, 310, false);
-  y += 352;
+  drawChart(ctx, report, 'calendar', M, y, CW, 290, false);
+  y += 326;
 
   // 反差金句
   const shown = report.hooks.slice(0, 5);

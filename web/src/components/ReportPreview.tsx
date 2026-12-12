@@ -451,6 +451,26 @@ export const ReportPreview: React.FC<Props> = ({ report }) => {
         ))}
       </div>
 
+      {/* 双人聊天人格签 */}
+      <div className="persona-strip">
+        <div className="persona-row">
+          <span className="persona-who" style={{ color: t.me }}>我的人格签</span>
+          <div className="persona-tags">
+            {report.personas.me.map((tag) => (
+              <span key={tag} className="persona-tag me">{tag}</span>
+            ))}
+          </div>
+        </div>
+        <div className="persona-row">
+          <span className="persona-who" style={{ color: t.accent }}>{report.meta.them}的人格签</span>
+          <div className="persona-tags">
+            {report.personas.them.map((tag) => (
+              <span key={tag} className="persona-tag them">{tag}</span>
+            ))}
+          </div>
+        </div>
+      </div>
+
       {report.hooks.length > 0 && (
         <div>
           <div className="r-hooks-title">先看 {report.hooks.length} 个反差</div>

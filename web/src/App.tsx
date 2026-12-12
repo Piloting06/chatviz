@@ -73,6 +73,13 @@ export const App: React.FC = () => {
   const [dragOver, setDragOver] = useState(false);
   const [busyExport, setBusyExport] = useState<string | null>(null);
   const [momentsPreviews, setMomentsPreviews] = useState<string[]>([]);
+  const [savePreview, setSavePreview] = useState<{ title: string; filename: string; dataUrl: string; bytes: Uint8Array } | null>(null);
+  const [inAppBannerDismissed, setInAppBannerDismissed] = useState(false);
+
+  const isInAppBrowser = useMemo(() => {
+    if (typeof navigator === 'undefined') return false;
+    return /MicroMessenger|XiaoHongShu|xhs|QQ\/|Weibo/i.test(navigator.userAgent);
+  }, []);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -251,8 +258,10 @@ export const App: React.FC = () => {
     try {
       const canvas = renderLongPosterCanvas(report, { width: 720, watermark: true });
       const bytes = await canvasToPngBytes(canvas);
-      downloadBytes(bytes, 'chatviz-免费预览图.png', 'image/png');
-      showToast('已导出 720px 带水印免费预览图');
+      const filename = 'chatviz-免费预览图.png';
+      downloadBytes(bytes, filename, 'image/png');
+      setSavePreview({ title: '免费预览图（720px 带水印）', filename, dataUrl: canvas.toDataURL('image/png'), bytes });
+      showToast('已生成 720px 带水印免费预览图（手机可长按图片存相册）');
     } finally {
       setBusyExport(null);
     }
@@ -265,8 +274,10 @@ export const App: React.FC = () => {
     try {
       const canvas = renderLongPosterCanvas(report, { width: 1080, watermark: false });
       const bytes = await canvasToPngBytes(canvas);
-      downloadBytes(bytes, `chatviz-${report.meta.relation}-高清长图.png`, 'image/png');
-      showToast('已导出 1080px 无水印高清竖版长图');
+      const filename = `chatviz-${report.meta.relation}-高清长图.png`;
+      downloadBytes(bytes, filename, 'image/png');
+      setSavePreview({ title: '1080px 无水印高清竖版长图', filename, dataUrl: canvas.toDataURL('image/png'), bytes });
+      showToast('已生成 1080px 无水印高清长图（手机可长按图片存相册）');
     } finally {
       setBusyExport(null);
     }
@@ -332,8 +343,10 @@ export const App: React.FC = () => {
     try {
       const canvas = renderVerticalCoverCanvas(report);
       const bytes = await canvasToPngBytes(canvas);
-      downloadBytes(bytes, `chatviz-9比16竖屏封面-${report.meta.themeKey}.png`, 'image/png');
-      showToast('已导出 1080×1920 小红书 / 抖音竖屏高清封面卡');
+      const filename = `chatviz-9比16竖屏封面-${report.meta.themeKey}.png`;
+      downloadBytes(bytes, filename, 'image/png');
+      setSavePreview({ title: '9:16 竖屏高清封面卡（1080×1920）', filename, dataUrl: canvas.toDataURL('image/png'), bytes });
+      showToast('已生成 9:16 竖屏高清封面卡（手机可长按图片存相册）');
     } finally {
       setBusyExport(null);
     }
@@ -423,6 +436,16 @@ export const App: React.FC = () => {
 
   return (
     <div>
+      {/* 微信 / 小红书 / QQ 内置浏览器防下载拦截引导条 */}
+      {isInAppBrowser && !inAppBannerDismissed && (
+        <div className="inapp-banner">
+          <span>
+            检测到你正在 <b>微信 / 小红书 / QQ 内置浏览器</b> 中访问：如需顺畅下载 ZIP 打包文件，建议点击右上角 <b>「⋯」</b> 选择 <b>「在默认浏览器打开」</b>；单张高清图也可在导出弹窗里 <b>长按直接存相册</b>。
+          </span>
+          <button type="button" onClick={() => setInAppBannerDismissed(true)}>知道了</button>
+        </div>
+      )}
+
       {/* 顶栏 */}
       <header className="topbar">
         <div className="brand-row">
@@ -862,7 +885,14 @@ export const App: React.FC = () => {
                           if (!requireEntitlement('moments_6')) return;
                           const c = renderMomentsCardCanvas(momentsReport, idx);
                           const bytes = await canvasToPngBytes(c);
-                          downloadBytes(bytes, `0${idx + 1}-chatviz-card.png`, 'image/png');
+                          const filename = `0${idx + 1}-chatviz-card.png`;
+                          downloadBytes(bytes, filename, 'image/png');
+                          setSavePreview({
+                            title: `朋友圈脱敏卡 · 第 ${idx + 1} 张`,
+                            filename,
+                            dataUrl: c.toDataURL('image/png'),
+                            bytes,
+                          });
                         }}
                       >
                         {hasEntitlement(wallet, 'moments_6') ? '存单张' : '🔒 解锁'}
@@ -870,6 +900,9 @@ export const App: React.FC = () => {
                     </div>
                   </div>
                 ))}
+              </div>
+              <div className="consent-hint">
+                隐私提醒：聊天记录包含你与对方的共同信息，公开发朋友圈或小红书前，建议保持自动打码开启并先让对方过目同意。
               </div>
             </div>
           )}
@@ -943,6 +976,35 @@ export const App: React.FC = () => {
           }}
           onClose={() => setModalOpen(false)}
         />
+      )}
+
+      {savePreview && (
+        <div className="modal-backdrop" onClick={() => setSavePreview(null)}>
+          <div className="save-modal-box" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div>
+                <strong style={{ fontSize: 15 }}>{savePreview.title}</strong>
+                <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                  电脑端已自动开始下载；手机 / 微信用户可直接 <b>长按下方图片 → 保存到相册</b>
+                </div>
+              </div>
+              <button type="button" className="btn-ghost" onClick={() => setSavePreview(null)}>关闭</button>
+            </div>
+            <div className="save-modal-img-wrap">
+              <img src={savePreview.dataUrl} alt={savePreview.title} />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button
+                type="button"
+                className="btn-accent"
+                onClick={() => downloadBytes(savePreview.bytes, savePreview.filename, 'image/png')}
+              >
+                再次下载 PNG
+              </button>
+              <button type="button" className="btn-ghost" onClick={() => setSavePreview(null)}>完成</button>
+            </div>
+          </div>
+        </div>
       )}
 
       {toast && <div className="toast">{toast}</div>}

@@ -147,6 +147,7 @@ test('多关系分析、脱敏分享与单文件离线 HTML 零外链校验', ()
     const rep = buildReport(makeSampleChat(rel, 90, 7), { ...baseCfg, relation: rel });
     assert.ok(rep.sectionOrder.length >= 5, `${rel} sections`);
     assert.ok(rep.hooks.length >= 2, `${rel} hooks`);
+    assert.ok(rep.personas.me.length >= 2 && rep.personas.them.length >= 2, `${rel} personas`);
   }
 
   const couple = buildReport(makeSampleChat('情侣', 125, 7), baseCfg);

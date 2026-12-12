@@ -27,6 +27,7 @@ export function buildStandaloneInteractiveHtml(report: ReportModel): string {
     },
     themes: THEMES,
     header: report.header,
+    personas: report.personas,
     hooks: report.hooks,
     sections: report.sections,
     order: report.sectionOrder,
@@ -71,6 +72,9 @@ h1{font-family:var(--serif);font-size:clamp(30px,6vw,48px);margin:0 0 28px;font-
 .kn{font-family:var(--serif);font-size:clamp(34px,6vw,52px);line-height:1.05;font-variant-numeric:tabular-nums}
 .kpi:first-child .kn{color:var(--accent)}
 .kl{font-size:13px;color:var(--muted);margin-top:6px}
+.ps{display:grid;gap:8px;margin-bottom:26px;padding:14px 16px;border-radius:14px;background:var(--blank)}
+.pr{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12.5px}
+.pt{padding:3px 10px;border-radius:999px;font-weight:600;font-size:12px}
 .ht{font-size:13px;font-weight:700;color:var(--accent);margin-bottom:12px}
 .hooks{list-style:none;padding:0;margin:0;display:grid;gap:10px}
 .hooks li{display:grid;grid-template-columns:22px 1fr;gap:8px;font-size:16px;line-height:1.55}
@@ -187,6 +191,15 @@ footer{padding-top:26px;font-size:12px;color:var(--muted);display:flex;justify-c
     const kp=el("div",{class:"kpis"});
     R.header.numbers.forEach(n=>{const d=el("div",{class:"kpi"});d.appendChild(el("div",{class:"kn"},n.num));d.appendChild(el("div",{class:"kl"},n.label));kp.appendChild(d)});
     cv.appendChild(kp);
+    if(R.personas){
+      const t=T(),ps=el("div",{class:"ps"});
+      [["我",R.personas.me,t.me,t.mePale],[R.meta.them,R.personas.them,t.accent,t.accentPale]].forEach(([who,tags,fg,bg])=>{
+        const pr=el("div",{class:"pr"});pr.appendChild(el("strong",{style:"color:"+fg},who+"："));
+        tags.forEach(tg=>pr.appendChild(el("span",{class:"pt",style:"color:"+fg+";background:"+bg},tg)));
+        ps.appendChild(pr);
+      });
+      cv.appendChild(ps);
+    }
     if(R.hooks.length){
       cv.appendChild(el("div",{class:"ht"},"先看 "+R.hooks.length+" 个反差"));
       const ul=el("ul",{class:"hooks"});
