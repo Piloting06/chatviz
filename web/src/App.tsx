@@ -132,6 +132,11 @@ export const App: React.FC = () => {
     setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 3600);
   };
 
+  const switchTab = (next: 'poster' | 'moments' | 'store' | 'guide') => {
+    setTab(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const openUnlock = (feature: EntitlementKey | null = null) => {
     setMoreExportOpen(false);
     setHighlightFeature(feature);
@@ -432,16 +437,16 @@ export const App: React.FC = () => {
         </div>
 
         <nav className="top-nav" aria-label="视图切换">
-          <button className={`nav-link ${tab === 'poster' ? 'active' : ''}`} onClick={() => setTab('poster')}>
+          <button className={`nav-link ${tab === 'poster' ? 'active' : ''}`} onClick={() => switchTab('poster')}>
             纪念长卷
           </button>
-          <button className={`nav-link ${tab === 'moments' ? 'active' : ''}`} onClick={() => setTab('moments')}>
+          <button className={`nav-link ${tab === 'moments' ? 'active' : ''}`} onClick={() => switchTab('moments')}>
             朋友圈六图
           </button>
-          <button className={`nav-link ${tab === 'store' ? 'active' : ''}`} onClick={() => setTab('store')}>
+          <button className={`nav-link ${tab === 'store' ? 'active' : ''}`} onClick={() => switchTab('store')}>
             版本商城
           </button>
-          <button className={`nav-link ${tab === 'guide' ? 'active' : ''}`} onClick={() => setTab('guide')}>
+          <button className={`nav-link ${tab === 'guide' ? 'active' : ''}`} onClick={() => switchTab('guide')}>
             导入指南
           </button>
         </nav>
@@ -458,8 +463,8 @@ export const App: React.FC = () => {
 
       {/* 主居中杂志内容流（彻底告别两栏后台工作台！） */}
       <main className="editorial-main">
-        {/* 开场情绪幕 + 温润导入卡 */}
-        {tab !== 'guide' && tab !== 'store' && (
+        {/* 开场情绪幕 + 温润导入卡（仅在「纪念长卷」展示，切到「朋友圈六图」立刻整屏展示六图装裱！） */}
+        {tab === 'poster' && (
           <section className="hero-stage" ref={importSectionRef}>
             <div className="hero-eyebrow">2026 年度聊天纪念册 · 数据全程不出设备</div>
             <h1 className="hero-title">把一年的聊天，做成一本值得翻看的纪念册</h1>
@@ -645,18 +650,49 @@ export const App: React.FC = () => {
           {tab === 'poster' && <ReportPreview report={report} />}
 
           {tab === 'moments' && (
-            <div className="moments-gallery-shell">
+            <div className="moments-gallery-shell moments-page-top">
               <div className="moments-gallery-head">
                 <div>
-                  <h2 style={{ fontFamily: 'var(--serif)', margin: 0, fontSize: 28, fontWeight: 600 }}>
+                  <div className="store-eyebrow" style={{ marginBottom: 8 }}>4:5 免裁切装裱 · 自动隐私打码 · 1080×1350</div>
+                  <h2 style={{ fontFamily: 'var(--serif)', margin: 0, fontSize: 30, fontWeight: 600 }}>
                     朋友圈 / 小红书六图装裱预览
                   </h2>
                   <p style={{ margin: '6px 0 0', fontSize: 13.5, color: 'var(--muted)' }}>
-                    4:5 免裁切（1080×1350），专属称呼已自动打码为 ■，日期默认只写到月。
+                    当前数据：<b>{chat.sourceName}</b>（{chat.messages.length.toLocaleString()} 条）· 专属称呼已自动打码为 ■，日期默认只写到月。
                   </p>
                 </div>
-                <button className="btn-accent" onClick={exportMomentsZip}>
-                  {hasEntitlement(wallet, 'moments_6') ? '打包下载 6 张原图（ZIP）' : '轻享版 ¥9.9 解锁 6 图打包'}
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button type="button" className="btn-ghost" onClick={() => switchTab('poster')}>
+                    ← 换数据 / 看长卷
+                  </button>
+                  <button className="btn-accent" onClick={exportMomentsZip}>
+                    {hasEntitlement(wallet, 'moments_6') ? '打包下载 6 张原图（ZIP）' : '轻享版 ¥9.9 解锁 6 图打包'}
+                  </button>
+                </div>
+              </div>
+
+              {/* 快捷纸色切换条，在六图页里也能直接切主题实时预览 */}
+              <div className="moments-quick-bar">
+                <div className="ribbon-group">
+                  <span className="ribbon-label">纸色主题</span>
+                  {THEME_LIST.map((tk) => {
+                    const pal = THEMES[tk];
+                    const isSelected = report.meta.themeKey === tk;
+                    return (
+                      <button
+                        key={tk}
+                        type="button"
+                        className={`swatch-pill ${isSelected ? 'active' : ''}`}
+                        onClick={() => setThemeChoice(tk)}
+                      >
+                        <span className="swatch-dot" style={{ background: pal.accent }} />
+                        <span>{tk}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <button type="button" className="text-btn accent" onClick={() => setDrawerOpen(true)}>
+                  自定义打码词与页脚 →
                 </button>
               </div>
 
