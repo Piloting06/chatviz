@@ -21,7 +21,7 @@ export const ReportPreview: React.FC<Props> = ({ report }) => {
     const gap = 2;
     const padL = 28;
     const padT = 22;
-    const w = padL + weeks * (cell + gap) + 12;
+    const w = Math.max(540, padL + weeks * (cell + gap) + 12);
     const h = padT + 7 * (cell + gap) + 28;
     const pos = c.days.map((d) => d.count).filter((n) => n > 0).sort((a, b) => a - b);
     const vmax = pos.length ? pos[Math.min(pos.length - 1, Math.floor(pos.length * 0.97))] : 1;

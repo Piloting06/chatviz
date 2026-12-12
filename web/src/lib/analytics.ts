@@ -977,9 +977,10 @@ export function buildReport(chat: ParsedChat, config: StoryConfig): ReportModel 
     if (!momentsOrder.includes(k)) momentsOrder.push(k);
   }
 
+  const dayWord = totalDays === 2 ? '两' : cnNumber(totalDays);
   const defaultTitle = config.annual2026
-    ? `2026 · 我们的${cnNumber(totalDays)}天`
-    : `我们的${cnNumber(totalDays)}天`;
+    ? `2026 · 我们的${dayWord}天`
+    : `我们的${dayWord}天`;
   const title = clean(config.title.trim() || defaultTitle);
   const datesLine =
     `${stampLabelFromKey(startKey, hideDates)} — ${stampLabelFromKey(endKey, hideDates)}` +

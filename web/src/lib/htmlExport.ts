@@ -122,7 +122,7 @@ footer{padding-top:26px;font-size:12px;color:var(--muted);display:flex;justify-c
   const bind=(n,s)=>{n.style.cursor="pointer";n.onmouseenter=e=>{tip.textContent=s;tip.classList.add("on");tip.style.left=Math.min(e.clientX+12,innerWidth-240)+"px";tip.style.top=Math.max(e.clientY-44,10)+"px"};n.onmousemove=e=>{tip.style.left=Math.min(e.clientX+12,innerWidth-240)+"px";tip.style.top=Math.max(e.clientY-44,10)+"px"};n.onmouseleave=()=>tip.classList.remove("on")};
 
   function chartCal(){
-    const c=R.calendar,t=T(),box=el("div",{class:"box"}),wN=Math.max(c.weeks,1),cell=Math.max(10,Math.min(24,Math.floor(660/wN))),g=2,pL=28,pT=22,W=pL+wN*(cell+g)+12,H=pT+7*(cell+g)+24;
+    const c=R.calendar,t=T(),box=el("div",{class:"box"}),wN=Math.max(c.weeks,1),cell=Math.max(10,Math.min(24,Math.floor(660/wN))),g=2,pL=28,pT=22,W=Math.max(540,pL+wN*(cell+g)+12),H=pT+7*(cell+g)+24;
     const svg=sv("svg",{viewBox:"0 0 "+W+" "+H});
     const pos=c.days.map(d=>d.count).filter(n=>n>0).sort((a,b)=>a-b),vmax=pos.length?pos[Math.floor(pos.length*0.97)]:1;
     [[0,"一"],[3,"四"],[6,"日"]].forEach(([wd,l])=>svg.appendChild(sv("text",{x:pL-8,y:pT+wd*(cell+g)+cell*0.72,"text-anchor":"end","font-size":"11",fill:t.muted},l)));
