@@ -5,7 +5,7 @@ import test from 'node:test';
 import { buildReport, type StoryConfig } from '../src/lib/analytics';
 import { buildStandaloneInteractiveHtml } from '../src/lib/htmlExport';
 import { computeWalletMask, hasEntitlement, verifyLicenseKey, type WalletState } from '../src/lib/license';
-import { makeSampleChat, parseChatContent, swapChatSenders } from '../src/lib/parser';
+import { makeSampleChat, mergeParsedChats, parseChatContent, swapChatSenders } from '../src/lib/parser';
 import { buildZip } from '../src/lib/zip';
 
 const KEYGEN = path.resolve(import.meta.dirname, '../../tools/keygen.py');
@@ -149,6 +149,22 @@ test('多格式聊天记录本地解析（JSON / 中文表头 CSV / 纯文本 TX
   );
   assert.equal(wxHtmlTable.messages.length, 2);
   assert.equal(wxHtmlTable.messages[0].sender, 'me');
+
+  // 微信分批合并转发连续拼接 + 自动发送方对齐 + 去重排序
+  const part1 = parseChatContent(
+    '————— 2026年9月20日 —————\n小林 22:15\n今天累死了\n阿柚 22:16\n摸摸头早点睡\n',
+    'part1.txt',
+  );
+  const part2 = parseChatContent(
+    '————— 2026年9月20日 —————\n阿柚 22:16\n摸摸头早点睡\n小林 22:30\n晚安\n',
+    'part2.txt',
+  );
+  const { merged, added, deduped } = mergeParsedChats(part1, part2, 2);
+  assert.equal(merged.messages.length, 3);
+  assert.equal(added, 1);
+  assert.equal(deduped, 1);
+  assert.equal(merged.messages[2].sender, 'me');
+  assert.equal(merged.messages[2].text, '晚安');
 });
 
 test('多关系分析、脱敏分享与单文件离线 HTML 零外链校验', () => {

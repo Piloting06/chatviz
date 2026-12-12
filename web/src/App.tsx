@@ -21,8 +21,8 @@ import {
 import {
   makeSampleChat,
   MAX_IMPORT_BYTES,
+  mergeParsedChats,
   parseChatContent,
-  SAMPLE_CSV_TEMPLATE,
   swapChatSenders,
   type ParsedChat,
 } from './lib/parser';
@@ -92,7 +92,11 @@ export const App: React.FC = () => {
   const [inAppBannerDismissed, setInAppBannerDismissed] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const appendFileInputRef = useRef<HTMLInputElement>(null);
   const importSectionRef = useRef<HTMLElement>(null);
+
+  const [isUserData, setIsUserData] = useState(false);
+  const [batchCount, setBatchCount] = useState(0);
 
   const isInAppBrowser = useMemo(() => {
     if (typeof navigator === 'undefined') return false;
@@ -218,52 +222,99 @@ export const App: React.FC = () => {
     setMomentsPreviews(urls);
   }, [tab, momentsReport]);
 
-  const handleFile = async (file: File) => {
-    if (file.size > MAX_IMPORT_BYTES) {
-      showToast('文件超过 80MB 上限，建议按年份拆分后再导入');
+  const handleFiles = async (fileList: FileList | File[], appendMode = false) => {
+    const files = Array.from(fileList);
+    if (!files.length) return;
+
+    let current: ParsedChat | null = appendMode && isUserData ? chat : null;
+    let totalBatches = appendMode && isUserData ? batchCount : 0;
+    let totalAdded = 0;
+    let totalDeduped = 0;
+    let okCount = 0;
+    let lastError = '';
+
+    for (const file of files) {
+      if (file.size > MAX_IMPORT_BYTES) {
+        lastError = `「${file.name}」超过 80MB 上限，建议按年份拆分后再导入`;
+        continue;
+      }
+      try {
+        const text = await file.text();
+        const parsed = parseChatContent(text, file.name);
+        okCount++;
+        totalBatches++;
+        if (!current) {
+          current = parsed;
+          totalAdded += parsed.messages.length;
+        } else {
+          const res = mergeParsedChats(current, parsed, totalBatches);
+          current = res.merged;
+          totalAdded += res.added;
+          totalDeduped += res.deduped;
+        }
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : `解析「${file.name}」失败`;
+      }
+    }
+
+    if (!current || okCount === 0) {
+      showToast(lastError || '没有识别到有效聊天记录，可点顶部「导入教程」查看格式');
       return;
     }
-    try {
-      const text = await file.text();
-      const parsed = parseChatContent(text, file.name);
-      setChat(parsed);
-      setTogether('');
-      if (tab === 'guide' || tab === 'store') setTab('poster');
-      showToast(`本机解析完成（${parsed.detectedFormat || '自动识别'}）：${parsed.messages.length.toLocaleString()} 条消息`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '解析文件失败');
+
+    setChat(current);
+    setIsUserData(true);
+    setBatchCount(totalBatches);
+    setTogether('');
+    if (tab === 'guide' || tab === 'store') switchTab('poster');
+
+    if (appendMode && isUserData) {
+      showToast(
+        `已追加 ${okCount} 个文件：新增 ${totalAdded.toLocaleString()} 条${totalDeduped > 0 ? `（自动去重 ${totalDeduped} 条）` : ''}，共 ${current.messages.length.toLocaleString()} 条`,
+      );
+    } else if (okCount > 1) {
+      showToast(
+        `已合并 ${okCount} 个文件：共 ${current.messages.length.toLocaleString()} 条消息${totalDeduped > 0 ? `（自动去重 ${totalDeduped} 条）` : ''}`,
+      );
+    } else {
+      showToast(`已导入「${current.sourceName}」：${current.messages.length.toLocaleString()} 条消息（全程零上传）`);
     }
   };
 
-  const handlePasteParse = () => {
+  const handlePasteParse = (appendMode = false) => {
     try {
-      const parsed = parseChatContent(pasteText, '粘贴的聊天文本.txt');
-      setChat(parsed);
-      setTogether('');
-      if (tab === 'guide' || tab === 'store') setTab('poster');
-      showToast(`已从粘贴文本解析出 ${parsed.messages.length.toLocaleString()} 条消息（零上传）`);
+      const parsed = parseChatContent(pasteText, '微信粘贴记录.txt');
+      if (appendMode && isUserData) {
+        const nextBatches = batchCount + 1;
+        const { merged, added, deduped } = mergeParsedChats(chat, parsed, nextBatches);
+        setChat(merged);
+        setBatchCount(nextBatches);
+        setPasteText('');
+        showToast(
+          `已拼入第 ${nextBatches} 段：新增 ${added.toLocaleString()} 条${deduped > 0 ? `（自动去重 ${deduped} 条）` : ''}，累计 ${merged.messages.length.toLocaleString()} 条`,
+        );
+      } else {
+        setChat(parsed);
+        setIsUserData(true);
+        setBatchCount(1);
+        setTogether('');
+        if (tab === 'guide' || tab === 'store') switchTab('poster');
+        showToast(`已生成！共识别 ${parsed.messages.length.toLocaleString()} 条消息，还可继续粘贴下一段追加拼接`);
+      }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '粘贴文本格式未能识别，可点「填入微信示例」参考');
+      showToast(err instanceof Error ? err.message : '没识别出时间与昵称，点「填入微信示例」看下格式');
     }
-  };
-
-  const downloadCsvTemplate = () => {
-    const bom = new Uint8Array([0xef, 0xbb, 0xbf]);
-    const body = new TextEncoder().encode(SAMPLE_CSV_TEMPLATE);
-    const merged = new Uint8Array(bom.length + body.length);
-    merged.set(bom, 0);
-    merged.set(body, bom.length);
-    downloadBytes(merged, 'chatviz-标准导入模板.csv', 'text/csv;charset=utf-8');
-    showToast('已下载标准 CSV 模板（Excel 可直接打开）');
   };
 
   const loadDemo = (rel: '情侣' | '朋友' | '家人' | '同事') => {
     setChat(makeSampleChat(rel, 125, 7));
+    setIsUserData(false);
+    setBatchCount(0);
     setRelation(rel);
     setThemeChoice('');
     setThem('');
     setTogether(rel === '情侣' || rel === '朋友' ? '2026-09-22' : '');
-    if (tab === 'guide' || tab === 'store') setTab('poster');
+    if (tab === 'guide' || tab === 'store') switchTab('poster');
     showToast(`已切换为「${rel}」示例纪念册`);
   };
 
@@ -422,38 +473,38 @@ export const App: React.FC = () => {
       {/* 极简呼吸感顶栏 */}
       <header className="topbar">
         <div className="brand-row">
-          <div className="brand-name" onClick={() => setTab('poster')} style={{ cursor: 'pointer' }}>
+          <div className="brand-name" onClick={() => switchTab('poster')} style={{ cursor: 'pointer' }}>
             ChatViz<span className="brand-dot">.</span>
             <span className="brand-cn">聊天年鉴</span>
           </div>
           <button
             className="offline-pill"
-            onClick={() => setTab('guide')}
-            title="点击查看零上传原理与导入指南"
+            onClick={() => switchTab('guide')}
+            title="点击查看零上传原理与导入教程"
           >
             <span className="offline-dot" />
-            <span>本机离线 · 零上传</span>
+            <span>断网可用 · 零上传</span>
           </button>
         </div>
 
         <nav className="top-nav" aria-label="视图切换">
           <button className={`nav-link ${tab === 'poster' ? 'active' : ''}`} onClick={() => switchTab('poster')}>
-            纪念长卷
+            做纪念册
           </button>
           <button className={`nav-link ${tab === 'moments' ? 'active' : ''}`} onClick={() => switchTab('moments')}>
             朋友圈六图
           </button>
           <button className={`nav-link ${tab === 'store' ? 'active' : ''}`} onClick={() => switchTab('store')}>
-            版本商城
+            版本与解锁
           </button>
           <button className={`nav-link ${tab === 'guide' ? 'active' : ''}`} onClick={() => switchTab('guide')}>
-            导入指南
+            导入教程
           </button>
         </nav>
 
         <div className="top-actions">
           <button className="btn-ghost" onClick={() => setDrawerOpen(true)}>
-            微调设定
+            微调细节
           </button>
           <button className="btn-primary" onClick={() => openUnlock(null)}>
             {wallet.mask > 0 ? highestTierLabel(wallet) : '解锁高清版'}
@@ -461,16 +512,20 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {/* 主居中杂志内容流（彻底告别两栏后台工作台！） */}
+      {/* 主居中杂志内容流 */}
       <main className="editorial-main">
-        {/* 开场情绪幕 + 温润导入卡（仅在「纪念长卷」展示，切到「朋友圈六图」立刻整屏展示六图装裱！） */}
+        {/* 开场情绪幕 + 极简 3 步引导 + 温润导入卡（仅在「做纪念册」展示） */}
         {tab === 'poster' && (
           <section className="hero-stage" ref={importSectionRef}>
-            <div className="hero-eyebrow">2026 年度聊天纪念册 · 数据全程不出设备</div>
+            <div className="hero-eyebrow">把聊天记录做成纪念册 · 全程本机处理，不传云端</div>
             <h1 className="hero-title">把一年的聊天，做成一本值得翻看的纪念册</h1>
-            <p className="hero-sub">
-              不传云端、不做土味词云。拖进微信或 QQ 聊天记录，立刻看见你们最扎心的反差、双人人格签与深夜时刻。
-            </p>
+            <div className="hero-steps" aria-label="使用步骤">
+              <span><b>①</b> 导入聊天记录</span>
+              <i>·</i>
+              <span><b>②</b> 挑个喜欢的纸色看预览</span>
+              <i>·</i>
+              <span><b>③</b> 满意再存高清图</span>
+            </div>
 
             {/* 居中轻盈导入卡片 */}
             <div className="import-card">
@@ -481,64 +536,99 @@ export const App: React.FC = () => {
                     className={`seg-pill-btn ${importMode === 'file' ? 'active' : ''}`}
                     onClick={() => setImportMode('file')}
                   >
-                    拖入聊天文件
+                    上传文件（可多选合并）
                   </button>
                   <button
                     type="button"
                     className={`seg-pill-btn ${importMode === 'paste' ? 'active' : ''}`}
                     onClick={() => setImportMode('paste')}
                   >
-                    粘贴微信合并转发文字
+                    粘贴微信文字（可分批拼接）
                   </button>
                 </div>
                 <div className="import-top-links">
-                  <button type="button" className="text-link" onClick={() => setTab('guide')}>
-                    不会导出？看 3 分钟教程 →
-                  </button>
-                  <button type="button" className="text-link muted" onClick={downloadCsvTemplate}>
-                    CSV 模板
+                  <button type="button" className="text-link" onClick={() => switchTab('guide')}>
+                    不会导出？看教程 & 下载本地整理脚本 →
                   </button>
                 </div>
               </div>
 
               {importMode === 'file' ? (
-                <div
-                  className={`dropzone ${dragOver ? 'drag' : ''}`}
-                  onClick={() => fileInputRef.current?.click()}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDragOver(true);
-                  }}
-                  onDragLeave={() => setDragOver(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDragOver(false);
-                    const f = e.dataTransfer.files?.[0];
-                    if (f) void handleFile(f);
-                  }}
-                >
-                  <div className="drop-icon" aria-hidden="true">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                      <polyline points="17 8 12 3 7 8" />
-                      <line x1="12" y1="3" x2="12" y2="15" />
-                    </svg>
-                  </div>
-                  <div className="drop-title">把微信 / QQ 聊天记录文件拖到这里，或点击选择</div>
-                  <div className="drop-hint">
-                    支持微信（本地导出的 HTML / CSV / JSON / TXT）与 QQ 官方导出的 TXT · 浏览器本地解析，断网可运行
-                  </div>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".json,.csv,.txt,.html,.htm"
-                    style={{ display: 'none' }}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void handleFile(f);
-                      e.target.value = '';
+                <div>
+                  <div
+                    className={`dropzone ${dragOver ? 'drag' : ''}`}
+                    onClick={() => fileInputRef.current?.click()}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragOver(true);
                     }}
-                  />
+                    onDragLeave={() => setDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragOver(false);
+                      if (e.dataTransfer.files?.length) void handleFiles(e.dataTransfer.files, false);
+                    }}
+                  >
+                    <div className="drop-icon" aria-hidden="true">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="17 8 12 3 7 8" />
+                        <line x1="12" y1="3" x2="12" y2="15" />
+                      </svg>
+                    </div>
+                    <div className="drop-title">
+                      {isUserData
+                        ? `已导入 ${chat.messages.length.toLocaleString()} 条消息 · 拖入新文件可重新生成`
+                        : '把微信 / QQ 聊天记录文件拖进来，或点这里选择（支持一次选多个）'}
+                    </div>
+                    <div className="drop-hint">
+                      支持 HTML / TXT / CSV / JSON · 一次拖多个文件会自动按时间合并去重 · 断网也能用
+                    </div>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      accept=".json,.csv,.txt,.html,.htm"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        if (e.target.files?.length) void handleFiles(e.target.files, false);
+                        e.target.value = '';
+                      }}
+                    />
+                  </div>
+                  {isUserData && (
+                    <div className="batch-bar">
+                      <span>已拼入 <b>{batchCount}</b> 份记录，想继续把其他月份也加进来？</span>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          style={{ padding: '5px 12px', fontSize: 12 }}
+                          onClick={() => appendFileInputRef.current?.click()}
+                        >
+                          + 继续追加更多文件
+                        </button>
+                        <button
+                          type="button"
+                          className="text-btn"
+                          onClick={() => loadDemo('情侣')}
+                        >
+                          恢复示例
+                        </button>
+                      </div>
+                      <input
+                        ref={appendFileInputRef}
+                        type="file"
+                        multiple
+                        accept=".json,.csv,.txt,.html,.htm"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          if (e.target.files?.length) void handleFiles(e.target.files, true);
+                          e.target.value = '';
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="paste-box">
@@ -546,15 +636,41 @@ export const App: React.FC = () => {
                     rows={4}
                     value={pasteText}
                     onChange={(e) => setPasteText(e.target.value)}
-                    placeholder={`直接粘贴微信「合并转发」正文或 QQ 文本：\n————— 2026年9月20日 —————\n我 22:15\n今天累死了\n你 22:16\n摸摸头早点睡`}
+                    placeholder={`微信手机里「多选 → 合并转发」复制的文字直接粘这里，一次选不完可以分好几段连续追加拼接：\n————— 2026年9月20日 —————\n我 22:15\n今天累死了\n你 22:16\n摸摸头早点睡`}
                   />
                   <div className="paste-actions">
                     <button type="button" className="btn-ghost" onClick={() => setPasteText(SAMPLE_PASTE_TEXT)}>
-                      填入微信转发示例
+                      填入微信示例试试
                     </button>
-                    <button type="button" className="btn-accent" onClick={handlePasteParse}>
-                      立即本地解析生成
-                    </button>
+                    {isUserData ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          disabled={!pasteText.trim()}
+                          onClick={() => handlePasteParse(false)}
+                        >
+                          覆盖重做
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-accent"
+                          disabled={!pasteText.trim()}
+                          onClick={() => handlePasteParse(true)}
+                        >
+                          + 追加拼进当前记录（已拼 {batchCount} 段）
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-accent"
+                        disabled={!pasteText.trim()}
+                        onClick={() => handlePasteParse(false)}
+                      >
+                        生成纪念册
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -562,12 +678,12 @@ export const App: React.FC = () => {
               {/* 极简一行风格与样张控制条 */}
               <div className="style-ribbon">
                 <div className="ribbon-group">
-                  <span className="ribbon-label">关系示例</span>
+                  <span className="ribbon-label">先看示例</span>
                   {(['情侣', '朋友', '家人', '同事'] as const).map((rel) => (
                     <button
                       key={rel}
                       type="button"
-                      className={`pill-opt ${relation === rel ? 'active' : ''}`}
+                      className={`pill-opt ${!isUserData && relation === rel ? 'active' : ''}`}
                       onClick={() => loadDemo(rel)}
                     >
                       {rel}
@@ -578,7 +694,7 @@ export const App: React.FC = () => {
                 <div className="ribbon-divider" />
 
                 <div className="ribbon-group">
-                  <span className="ribbon-label">纸色主题</span>
+                  <span className="ribbon-label">挑个纸色</span>
                   {THEME_LIST.map((tk) => {
                     const pal = THEMES[tk];
                     const isSelected = report.meta.themeKey === tk;
@@ -594,26 +710,22 @@ export const App: React.FC = () => {
                       >
                         <span className="swatch-dot" style={{ background: pal.accent }} />
                         <span>{tk}</span>
-                        {!entitled && <span className="mini-pro">PRO</span>}
+                        {!entitled && <span className="mini-pro">完整版</span>}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              {/* 轻量状态与快捷微调行 */}
+              {/* 轻量状态与 3 个最常用的人话快捷项 */}
               <div className="status-strip">
                 <span className="status-source">
-                  当前数据：<b>{chat.sourceName}</b>（{chat.messages.length.toLocaleString()} 条）
+                  正在预览：<b>{chat.sourceName}</b>（{chat.messages.length.toLocaleString()} 条）
                 </span>
                 <div className="status-toggles">
                   <label className="mini-check">
-                    <input type="checkbox" checked={annual2026} onChange={(e) => setAnnual2026(e.target.checked)} />
-                    <span>2026 年度标题</span>
-                  </label>
-                  <label className="mini-check">
                     <input type="checkbox" checked={shareMode} onChange={(e) => setShareMode(e.target.checked)} />
-                    <span>发圈打码</span>
+                    <span>发圈自动打码</span>
                   </label>
                   <button
                     type="button"
@@ -623,10 +735,10 @@ export const App: React.FC = () => {
                       showToast('已互换「我」与「对方」');
                     }}
                   >
-                    互换你我
+                    人物反了？点我互换
                   </button>
                   <button type="button" className="text-btn accent" onClick={() => setDrawerOpen(true)}>
-                    纪念日与词条微调 →
+                    改标题与纪念日 →
                   </button>
                 </div>
               </div>
@@ -635,10 +747,10 @@ export const App: React.FC = () => {
             {!activeThemeEntitled && (
               <div className="notice-banner" style={{ maxWidth: 830, margin: '14px auto 0' }}>
                 <span>
-                  正在免费试看 <b>「{report.meta.themeKey}」</b> 配色效果；如需以该配色导出无水印高清成品，请解锁 <b>完整工作室版（¥19.9）</b>。
+                  正在试看 <b>「{report.meta.themeKey}」</b> 纸色；如需用这个配色存无水印高清图，解锁 <b>完整版（¥19.9）</b> 即可用全 5 套主题。
                 </span>
                 <button className="btn-accent" style={{ padding: '6px 13px', fontSize: 12 }} onClick={() => openUnlock('all_themes')}>
-                  解锁全 5 套配色
+                  查看版本
                 </button>
               </div>
             )}
@@ -748,14 +860,18 @@ export const App: React.FC = () => {
           )}
 
           {tab === 'guide' && (
-            <div style={{ maxWidth: 920, margin: '0 auto' }}>
+            <div style={{ maxWidth: 960, margin: '0 auto' }}>
               <GuideView
                 onJumpToPaste={() => {
-                  setTab('poster');
+                  switchTab('poster');
                   setImportMode('paste');
                   setPasteText(SAMPLE_PASTE_TEXT);
-                  showToast('已切到「粘贴微信合并转发文字」并填入示例，点「立即本地解析生成」即可体验');
-                  setTimeout(() => importSectionRef.current?.scrollIntoView({ behavior: 'smooth' }), 80);
+                  showToast('已切到「粘贴微信文字」并填入示例，点「生成纪念册」就能试看');
+                }}
+                onJumpToUpload={() => {
+                  switchTab('poster');
+                  setImportMode('file');
+                  showToast('把你的聊天文件（支持一次选多个）拖进框里就行');
                 }}
                 onLoadDemo={loadDemo}
               />
@@ -764,7 +880,7 @@ export const App: React.FC = () => {
         </section>
       </main>
 
-      {/* 底部悬浮磨砂玻璃导出 Dock（告别左侧 7 个长方形后台按钮） */}
+      {/* 底部悬浮磨砂玻璃导出 Dock（精简 4 个说人话的按钮，一眼看懂） */}
       {tab !== 'guide' && tab !== 'store' && (
         <div className="floating-dock-wrap">
           <div className="floating-dock">
@@ -774,7 +890,7 @@ export const App: React.FC = () => {
               disabled={Boolean(busyExport)}
               onClick={exportFreePreview}
             >
-              {busyExport === 'free' ? '渲染中…' : '免费预览图'}
+              {busyExport === 'free' ? '生成中…' : '存免费预览图'}
             </button>
 
             <button
@@ -783,7 +899,7 @@ export const App: React.FC = () => {
               disabled={Boolean(busyExport)}
               onClick={exportHdPoster}
             >
-              {busyExport === 'hd_poster' ? '导出中…' : '高清无水印长图'}
+              {busyExport === 'hd_poster' ? '生成中…' : '存高清长图'}
               <span className={`dock-tag ${canLite ? 'ok' : ''}`}>{canLite ? '✓' : '¥9.9'}</span>
             </button>
 
@@ -793,18 +909,8 @@ export const App: React.FC = () => {
               disabled={Boolean(busyExport)}
               onClick={exportMomentsZip}
             >
-              {busyExport === 'moments_6' ? '打包中…' : '朋友圈 6 图'}
+              {busyExport === 'moments_6' ? '打包中…' : '打包朋友圈 6 图'}
               <span className={`dock-tag ${canLite ? 'ok' : ''}`}>{canLite ? '✓' : '¥9.9'}</span>
-            </button>
-
-            <button
-              type="button"
-              className="dock-btn"
-              disabled={Boolean(busyExport)}
-              onClick={exportInteractiveHtml}
-            >
-              离线交互 HTML
-              <span className={`dock-tag ${canHtml ? 'ok' : ''}`}>{canHtml ? '✓' : '¥19.9'}</span>
             </button>
 
             <div className="dock-more-wrap">
@@ -813,28 +919,35 @@ export const App: React.FC = () => {
                 className={`dock-btn ${moreExportOpen ? 'open' : ''}`}
                 onClick={() => setMoreExportOpen((v) => !v)}
               >
-                礼盒与更多 ▾
+                更多礼盒格式 ▾
               </button>
               {moreExportOpen && (
                 <div className="dock-popover">
+                  <button type="button" className="pop-item" onClick={exportInteractiveHtml}>
+                    <div>
+                      <strong>发给对方的互动网页</strong>
+                      <span>单文件离线打开，能切主题看每天明细</span>
+                    </div>
+                    <span className={canHtml ? 'ok-tag' : 'lock-tag'}>{canHtml ? '已解锁 ✓' : '¥19.9'}</span>
+                  </button>
                   <button type="button" className="pop-item" onClick={exportAllSectionCards}>
                     <div>
-                      <strong>全部 10+ 分节单卡（ZIP）</strong>
-                      <span>每节独立成图，挑最扎心的发圈</span>
+                      <strong>10+ 张独立配图打包（ZIP）</strong>
+                      <span>每章拆成单独一张图，方便挑着发圈</span>
                     </div>
                     <span className={canCards ? 'ok-tag' : 'lock-tag'}>{canCards ? '已解锁 ✓' : '¥19.9'}</span>
                   </button>
                   <button type="button" className="pop-item" onClick={exportVerticalCover}>
                     <div>
-                      <strong>9:16 小红书 / 抖音竖屏封面卡</strong>
-                      <span>1080×1920 杂志封面尺寸</span>
+                      <strong>小红书 / 抖音竖屏封面图（9:16）</strong>
+                      <span>高清全屏海报尺寸，直接当封面发</span>
                     </div>
                     <span className={canCover ? 'ok-tag' : 'lock-tag'}>{canCover ? '已解锁 ✓' : '¥29.9'}</span>
                   </button>
                   <button type="button" className="pop-item" onClick={exportKeepsakeBooklet}>
                     <div>
-                      <strong>2026 印刷级 A5 纪念册（PDF）</strong>
-                      <span>带扉页分页，可线下打印装订送礼</span>
+                      <strong>可打印的 A5 实体纪念册</strong>
+                      <span>排版好直接打印装订，送人超有仪式感</span>
                     </div>
                     <span className={canPdf ? 'ok-tag' : 'lock-tag'}>{canPdf ? '已解锁 ✓' : '¥29.9'}</span>
                   </button>
@@ -888,6 +1001,12 @@ export const App: React.FC = () => {
                     <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="留空按天数自动起" />
                   </div>
                 </div>
+                <div className="check-row">
+                  <label>
+                    <input type="checkbox" checked={annual2026} onChange={(e) => setAnnual2026(e.target.checked)} />
+                    <span>封面加上「2026 年度纪念」大标题</span>
+                  </label>
+                </div>
               </div>
 
               <div className="drawer-group">
@@ -928,7 +1047,7 @@ export const App: React.FC = () => {
                 </div>
                 <div className="field">
                   <label>
-                    <span>朋友圈卡片页脚 CTA</span>
+                    <span>图片底部署名文字</span>
                     <span className={canCustomCta ? 'ok-tag' : 'lock-tag'} onClick={() => !canCustomCta && openUnlock('custom_cta')}>
                       {canCustomCta ? '已解锁 ✓' : '完整版 ¥19.9 🔒'}
                     </span>
@@ -937,7 +1056,7 @@ export const App: React.FC = () => {
                     value={cta}
                     onChange={(e) => setCta(e.target.value)}
                     disabled={!canCustomCta || hideCta}
-                    placeholder={canCustomCta ? '留空用默认，或勾选隐藏页脚' : '解锁完整版后可改写或隐藏'}
+                    placeholder={canCustomCta ? '留空用默认，或勾选下方完全隐藏' : '解锁完整版后可改写或隐藏'}
                   />
                 </div>
                 <div className="check-row">

@@ -1,13 +1,18 @@
-import React from 'react';
-import { SAMPLE_CSV_TEMPLATE } from '../lib/parser';
+import React, { useState } from 'react';
 import { downloadBytes } from '../lib/canvasExport';
+import { HELPER_SCRIPT_FILENAME, HELPER_SCRIPT_SOURCE } from '../lib/helperScript';
+import { SAMPLE_CSV_TEMPLATE } from '../lib/parser';
 
 interface Props {
   onJumpToPaste: () => void;
+  onJumpToUpload: () => void;
   onLoadDemo: (rel: '情侣' | '朋友' | '家人' | '同事') => void;
 }
 
-export const GuideView: React.FC<Props> = ({ onJumpToPaste, onLoadDemo }) => {
+export const GuideView: React.FC<Props> = ({ onJumpToPaste, onJumpToUpload, onLoadDemo }) => {
+  const [showScriptCode, setShowScriptCode] = useState(false);
+  const [copiedCmd, setCopiedCmd] = useState(false);
+
   const downloadTemplate = () => {
     const bom = new Uint8Array([0xef, 0xbb, 0xbf]);
     const body = new TextEncoder().encode(SAMPLE_CSV_TEMPLATE);
@@ -17,46 +22,84 @@ export const GuideView: React.FC<Props> = ({ onJumpToPaste, onLoadDemo }) => {
     downloadBytes(merged, 'chatviz-标准导入模板.csv', 'text/csv;charset=utf-8');
   };
 
+  const downloadHelperScript = () => {
+    const bytes = new TextEncoder().encode(HELPER_SCRIPT_SOURCE);
+    downloadBytes(bytes, HELPER_SCRIPT_FILENAME, 'text/x-python;charset=utf-8');
+  };
+
+  const copyRunCommand = async () => {
+    const cmd = `python3 ${HELPER_SCRIPT_FILENAME}`;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      setCopiedCmd(true);
+      setTimeout(() => setCopiedCmd(false), 2200);
+    } catch {
+      setCopiedCmd(false);
+    }
+  };
+
   return (
     <div className="guide-page">
+      {/* 一眼看懂 3 步怎么玩 */}
       <div className="guide-hero">
-        <span className="guide-eyebrow">USER GUIDE · 3 分钟上手</span>
-        <h2 className="guide-title">微信 / QQ 聊天记录怎么导进来？</h2>
+        <span className="guide-eyebrow">新手 1 分钟看懂</span>
+        <h2 className="guide-title">怎么把微信 / QQ 聊天记录做成纪念册？</h2>
         <p className="guide-lead">
-          不用把聊天记录发给陌生人代跑。无论你用微信（合并转发文本 / 本地备份的 HTML、CSV、JSON、TXT）、
-          QQ 电脑版，还是自己整理的 Excel / CSV 表格，只要把文本粘进来或把文件拖进左侧，就能在浏览器本机离线出图。
+          全程在你自己的手机或电脑里完成，<b>不会上传任何聊天内容</b>。
+          不管你是微信分几次粘贴、一次拖进多个文件，还是用下面的纯本地整理脚本打包，3 步就能出图。
         </p>
+
+        <div className="guide-3steps">
+          <div className="g3-item">
+            <b>① 拿到聊天文字或文件</b>
+            <span>微信合并转发 / 本地导出文件 / QQ 导出 TXT</span>
+          </div>
+          <div className="g3-arrow">→</div>
+          <div className="g3-item">
+            <b>② 粘贴或拖进首页</b>
+            <span>支持一次拖多个文件、或分批连续拼接去重</span>
+          </div>
+          <div className="g3-arrow">→</div>
+          <div className="g3-item">
+            <b>③ 免费看效果再存图</b>
+            <span>先看长图和朋友圈六图满意，再按需解锁高清</span>
+          </div>
+        </div>
+
         <div className="guide-quick-actions">
           <button type="button" className="btn-accent" onClick={onJumpToPaste}>
-            微信手机用户：直接粘贴合并转发文本试试
+            去首页粘贴微信文字试试
           </button>
-          <button type="button" className="btn-ghost" onClick={downloadTemplate}>
-            下载标准 CSV 模板
+          <button type="button" className="btn-ghost" onClick={onJumpToUpload}>
+            去首页拖入多个文件
           </button>
           <button type="button" className="btn-ghost" onClick={() => onLoadDemo('情侣')}>
-            先用内置示例体验
+            先看内置示例效果
           </button>
         </div>
       </div>
 
       <div className="guide-grid">
-        {/* 01 微信 */}
+        {/* 01 微信：手机连续拼接 + 多文件直拖 */}
         <article className="guide-card" style={{ borderColor: 'var(--accent-light)' }}>
           <div className="guide-card-head">
             <span className="guide-step-num">01</span>
             <div>
-              <h3>微信聊天记录怎么导入？（最常用 · 两种方式）</h3>
+              <h3>微信聊天记录（推荐：免装软件，支持分批拼接）</h3>
               <span className="guide-badge" style={{ background: 'var(--accent-pale)', color: 'var(--accent)' }}>
-                免工具粘贴体验 + 支持 HTML / CSV / JSON / TXT
+                手机电脑通用 · 自动排序去重
               </span>
             </div>
           </div>
           <ol className="guide-steps">
             <li>
-              <b>方式 A · 手机免工具 1 分钟体验（微信官方功能）</b>：打开和对方的微信聊天 → 长按消息点 <b>「多选」</b> → 勾选一段聊天 → 点底部 <b>「合并转发」</b> 发到自己的邮箱（或文件传输助手）→ 复制邮件里的带日期正文，切到左侧 <b>「直接粘贴文字」</b> 粘贴即可自动解析。
+              <b>手机直接拼（零软件）</b>：打开和对方的微信聊天 → 长按消息点 <b>「多选」</b> → 勾选一段聊天 → 点底部 <b>「合并转发」</b> 发到自己邮箱或文件传输助手 → 复制里面的正文。
             </li>
             <li>
-              <b>方式 B · 完整一整年大批量记录</b>：若你已在电脑端用个人本地备份方式整理出 <b>`.html` / `.csv` / `.json` / `.txt`</b> 文件，直接拖进左侧导入框即可自动识别，无需手动改表头（自动兼容 `StrTime / IsSender / StrContent` 等常见导出列名及 HTML 结构）。
+              <b>一次选不完一整年？可以分批拼！</b>回到首页切到 <b>「粘贴微信文字」</b>，粘完第 1 段后，再粘第 2 段、第 3 段点 <b>「追加拼进当前记录」</b>，网页会自动按时间排好并去掉重复消息。
+            </li>
+            <li>
+              <b>手里已有电脑导出的文件？</b>直接把 <b>`.html` / `.csv` / `.txt` / `.json`</b>（支持一次框选十几个文件！）一起拖进首页上传框，自动合并生成。
             </li>
           </ol>
           <pre className="guide-code">{`————— 2026年9月20日 —————
@@ -65,111 +108,127 @@ export const GuideView: React.FC<Props> = ({ onJumpToPaste, onLoadDemo }) => {
 阿柚 下午10:16
 摸摸头，早点睡`}</pre>
           <div className="guide-tip">
-            合规说明：本站仅提供纯浏览器本地离线可视化排版，不提供、不分发任何第三方软件的提取或破解工具。导入后若你我顺序反了，点左侧「互换你我」1 秒翻转。
+            如果导入后发现「我」和「对方」说的话反了，点首页卡片里的 <b>「人物反了？点我互换」</b> 1 秒就翻回来了。
           </div>
         </article>
 
-        {/* 02 QQ */}
+        {/* 02 纯本地文件合并脚本（零联网、零读微信内存） */}
         <article className="guide-card">
           <div className="guide-card-head">
             <span className="guide-step-num">02</span>
             <div>
-              <h3>QQ 电脑版（官方自带导出，最省心）</h3>
-              <span className="guide-badge">官方原生支持 · 无需任何额外工具</span>
+              <h3>电脑批量整理脚本（纯本地合规小助手）</h3>
+              <span className="guide-badge">零联网 · 不碰微信本体 · 透明开源单文件</span>
             </div>
           </div>
+          <p className="guide-p">
+            如果你手头攒了十几二十个零散的聊天记录文件（比如每个月一份 `.txt` / `.html` / `.csv`），可以下载这个纯本地 Python 小脚本，一键把整个文件夹合并成一份干净的 `chatviz-已合并.json` 再拖进网页：
+          </p>
           <ol className="guide-steps">
-            <li>在电脑上登录 QQ，左下角点击 <b>「更多」→「消息管理器」</b>。</li>
-            <li>在左侧找到你要做报告的好友，右键他的名字，选择 <b>「导出消息记录」</b>。</li>
-            <li>保存类型选择 <b>文本文件（*.txt）</b>，导出后直接把 `.txt` 文件拖进左侧导入框即可自动识别。</li>
+            <li>把你的聊天文件全部放进同一个文件夹。</li>
+            <li>点下方下载脚本，在终端里运行 <code>python3 {HELPER_SCRIPT_FILENAME}</code>，把文件夹拖进终端按回车。</li>
+            <li>同目录会自动生成 <b>`chatviz-已合并.json`</b>，拖进首页即可秒出整年纪念册。</li>
           </ol>
-          <div className="guide-tip">提示：QQ 导出的多行消息、`[图片]`、`[表情]` 都会自动归类统计，适合校园情侣和铁子直接跑整年记录。</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+            <button type="button" className="btn-accent" onClick={downloadHelperScript}>
+              下载本地合并脚本（.py）
+            </button>
+            <button type="button" className="btn-ghost" onClick={copyRunCommand}>
+              {copiedCmd ? '已复制运行命令 ✓' : '复制运行命令'}
+            </button>
+            <button type="button" className="btn-ghost" onClick={() => setShowScriptCode((v) => !v)}>
+              {showScriptCode ? '收起脚本源码' : '展开查看全部源码'}
+            </button>
+          </div>
+          {showScriptCode && (
+            <pre className="guide-code" style={{ maxHeight: 280, overflowY: 'auto' }}>
+              {HELPER_SCRIPT_SOURCE}
+            </pre>
+          )}
+          <div className="guide-tip">
+            为什么不做“自动读取微信内存/破解数据库”的脚本？因为那样既触碰微信本地加密合规红线，又会被杀毒软件当木马拦截。本脚本<b>只整理你主动放进文件夹的文件</b>，不含任何网络模块，源码全透明可自查。
+          </div>
         </article>
 
-        {/* 03 通用 CSV / JSON 模板 */}
+        {/* 03 QQ 电脑版 */}
         <article className="guide-card">
           <div className="guide-card-head">
             <span className="guide-step-num">03</span>
             <div>
-              <h3>通用 CSV / Excel 表格与标准 JSON</h3>
-              <span className="guide-badge">自动识别常见列名 · Excel 可编辑</span>
+              <h3>QQ 电脑版（官方自带导出，最省心）</h3>
+              <span className="guide-badge">原生功能 · 一键出整年 TXT</span>
             </div>
           </div>
-          <p className="guide-p">
-            如果你有其他本地备份表格或整理好的文本，只要包含时间和发送方列即可零配置拖入：
-          </p>
-          <ul className="guide-bullets">
-            <li><b>CSV 自动识别列名</b>：时间（`时间 / StrTime / CreateTime / timestamp`）、发送方（`发送方 / IsSender / isSend / sender`）、类型（`类型 / Type / kind`）、内容（`内容 / StrContent / text`）。</li>
-            <li><b>JSON 自动识别结构</b>：支持标准 `chatviz/v1` 对象或消息数组，含 `ts / sender / kind / text / duration` 字段。</li>
-          </ul>
-          <button type="button" className="btn-ghost" style={{ marginTop: 10 }} onClick={downloadTemplate}>
-            下载标准 CSV 模板（Excel 可直接打开）
-          </button>
+          <ol className="guide-steps">
+            <li>电脑登录 QQ，左下角点 <b>「更多」→「消息管理器」</b>。</li>
+            <li>找到想做纪念册的好友，右键选择 <b>「导出消息记录」</b>。</li>
+            <li>保存类型选 <b>文本文件（*.txt）</b>，直接拖进首页就能自动识别文字、图片和表情。</li>
+          </ol>
         </article>
 
-        {/* 04 手机直接粘贴 */}
+        {/* 04 Excel / CSV 模板 */}
         <article className="guide-card">
           <div className="guide-card-head">
             <span className="guide-step-num">04</span>
             <div>
-              <h3>手边没电脑？手机 10 秒粘贴体验</h3>
-              <span className="guide-badge">无需文件 · 复制即出图</span>
+              <h3>Excel / CSV 表格导入（万能兜底）</h3>
+              <span className="guide-badge">自动识别中英文列名</span>
             </div>
           </div>
           <p className="guide-p">
-            点击左侧导入区的 <b>「直接粘贴文字」</b>，把微信合并转发的正文，或按「日期 时间 昵称: 内容」格式整理好的几段话粘贴进去，点「立即本地解析」即可体验全部图表和双人人格签：
+            无论你用什么表格记录，只要包含「时间、发送方、内容」这三列，直接把 `.csv` 拖进首页就会自动识别，不需要改表头。
           </p>
-          <pre className="guide-code">{`2026-09-20 22:15:03 我: 今天累死了
-2026-09-20 22:15:11 你: 摸摸头，早点睡
-2026-09-20 22:30:00 我: 晚安
-2026-09-20 23:18:42 你: 你睡了吗我刚看完一集`}</pre>
+          <button type="button" className="btn-ghost" style={{ marginTop: 6 }} onClick={downloadTemplate}>
+            下载标准 CSV 模板（Excel 可直接打开）
+          </button>
         </article>
       </div>
 
       {/* 安全与零上传自证 */}
       <section className="guide-trust-box">
         <div className="guide-card-head" style={{ marginBottom: 10 }}>
-          <span className="guide-step-num" style={{ background: '#E7F4F0', color: '#215E51' }}>安全</span>
+          <span className="guide-step-num" style={{ background: '#E7F4F0', color: '#215E51' }}>安心</span>
           <div>
-            <h3>如何亲眼验证「我的聊天记录绝没有上传」？</h3>
-            <span className="guide-badge" style={{ background: '#E7F4F0', color: '#215E51' }}>浏览器硬件级阻断外发 · connect-src 'none'</span>
+            <h3>不放心隐私？用最笨的办法亲自验证</h3>
+            <span className="guide-badge" style={{ background: '#E7F4F0', color: '#215E51' }}>断网照样用 · 零上传</span>
           </div>
         </div>
         <div className="guide-trust-grid">
           <div>
-            <strong>方法一：断网测试（最直观）</strong>
-            <p>页面打开后，直接关掉电脑 Wi-Fi 或开启手机飞行模式，再把聊天文件拖进来、生成长图和朋友圈 6 图——全程照常出图，证明 100% 在你本机计算。</p>
+            <strong>1. 打开网页后直接断网</strong>
+            <p>把电脑 Wi-Fi 关掉、或者手机开飞行模式，再拖进聊天记录生成长图和朋友圈六图——全程丝滑出图，100% 在你设备本地算完。</p>
           </div>
           <div>
-            <strong>方法二：按 F12 看 Network 面板</strong>
-            <p>本站不仅没有后端上传接口，还在服务器 HTTP 安全头中配置了 <code>Content-Security-Policy: connect-src 'none'</code>——由浏览器内核物理级禁止本页发出任何数据请求。</p>
+            <strong>2. 浏览器内核级禁连外网</strong>
+            <p>本站不仅没有上传接口，还通过服务器安全规则让浏览器直接封死了页面外发数据的能力，从根源杜绝偷传聊天记录。</p>
           </div>
           <div>
-            <strong>方法三：发朋友圈前开启脱敏</strong>
-            <p>朋友圈 6 图默认将你们的专属昵称/口头禅自动打码成 <code>■</code>，日期默认只写到月（如「9 月」），保护时间线与个人隐私。</p>
+            <strong>3. 发圈前自动帮你打码</strong>
+            <p>「朋友圈六图」默认把专属称呼和敏感词自动替换成 <code>■</code>，日期只写到月份，放心晒图不露隐私。</p>
           </div>
         </div>
       </section>
 
-      {/* FAQ */}
+      {/* 常见问题 */}
       <section className="guide-faq">
-        <h3 style={{ fontFamily: 'var(--serif)', fontSize: 20, margin: '0 0 14px' }}>常见问题</h3>
+        <h3 style={{ fontFamily: 'var(--serif)', fontSize: 20, margin: '0 0 14px' }}>常见疑问</h3>
         <div className="faq-list">
           <details open>
-            <summary>为什么网页不能直接一键读取手机/电脑上的微信？</summary>
-            <p>一方面浏览器出于隐私沙箱机制本身无权直接读取本机软件数据库；另一方面微信没有官方导出接口，为守住合规底线本站绝不内置或分发解密工具。你可以用微信自带的「多选→合并转发」粘贴体验，或直接拖入自己本机导出的 HTML / CSV / JSON / TXT。</p>
+            <summary>免费版和 ¥9.9 / ¥19.9 / ¥29.9 到底差在哪？</summary>
+            <p>
+              <b>免费版</b>可以导入真实聊天记录、完整看长图和人格签，也能存一张带水印预览图；
+              <b>¥9.9 轻享版</b>去掉水印并解锁朋友圈 6 张高清脱敏图；
+              <b>¥19.9 完整版</b>多出全 5 套主题配色、发给对方点开互动的网页版、以及 10+ 张拆开的单图；
+              <b>¥29.9 典藏礼盒版</b>再多出小红书 9:16 竖屏封面、可打印装订的 A5 实体纪念册和自定义大事件。
+            </p>
           </details>
           <details>
-            <summary>导入后「我」和「对方」说的话反了怎么办？</summary>
-            <p>点左侧第 1 块底部的「互换你我」按钮，所有统计数字、人格签、回复速度、先开口、谁更多都会立刻重新计算并翻转。</p>
+            <summary>一次买断之后能用几次？换份聊天记录还能用吗？</summary>
+            <p>永久有效、不限次数！卡密激活在当前浏览器里，你可以给对象、闺蜜、爸妈反复导入生成，不会按次扣费。</p>
           </details>
           <details>
-            <summary>这 3 个档位（¥9.9 / ¥19.9 / ¥29.9）怎么选？以后能升级吗？</summary>
-            <p>只想发朋友圈 6 图和存高清长图选 ¥9.9 轻享版；想给对象发可以点开互动的离线网页报告 + 用 5 套高级配色选 ¥19.9 完整版；想打印成 2026 实体纪念册送礼选 ¥29.9 典藏礼盒版。后续输入更高档位卡密可直接无缝升级。</p>
-          </details>
-          <details>
-            <summary>支持超过 10 万条的大文件吗？</summary>
-            <p>支持！单个文件最高支持 80MB / 60 万条消息，全部在浏览器内存秒级完成计算。超过 20 万条时建议优先在电脑浏览器操作，出图更顺滑。</p>
+            <summary>大文件会卡吗？最多支持多少条消息？</summary>
+            <p>单个或合并后支持到 80MB / 60 万条消息。如果超过 20 万条，建议用电脑浏览器操作，出图更流畅。</p>
           </details>
         </div>
       </section>

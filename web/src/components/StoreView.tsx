@@ -18,15 +18,15 @@ interface Props {
 }
 
 const COMPARE_ROWS: Array<{ label: string; free: string; lite: string; pro: string; gift: string }> = [
-  { label: '本地导入 + 完整交互预览 + 双人人格签', free: '✓', lite: '✓', pro: '✓', gift: '✓' },
-  { label: '1080px 无水印高清竖版长图', free: '720px 带水印', lite: '✓', pro: '✓', gift: '✓' },
-  { label: '朋友圈 / 小红书 6 张脱敏卡片（ZIP 打包）', free: '—', lite: '✓', pro: '✓', gift: '✓' },
-  { label: '全 5 套编辑部配色（含 2026 跨年限定鎏金绯红）', free: '仅试看', lite: '关系默认', pro: '✓ 全 5 套', gift: '✓ 全 5 套' },
-  { label: '单文件离线交互式 HTML 报告（可发对象互动）', free: '—', lite: '—', pro: '✓', gift: '✓' },
-  { label: '全部 10+ 张分节单卡打包 + 自定义/隐藏页脚', free: '—', lite: '—', pro: '✓', gift: '✓' },
-  { label: '9:16 小红书 / 抖音竖屏高清封面卡', free: '—', lite: '—', pro: '—', gift: '✓' },
-  { label: '2026 印刷级 A5 纪念册排版（打印装订送礼）', free: '—', lite: '—', pro: '—', gift: '✓' },
-  { label: '自定义大事件标注 + 开头反差金句编辑', free: '—', lite: '—', pro: '—', gift: '✓' },
+  { label: '导入聊天记录 + 完整预览 + 双人人格签', free: '✓', lite: '✓', pro: '✓', gift: '✓' },
+  { label: '高清无水印竖版纪念长图', free: '带水印试看', lite: '✓', pro: '✓', gift: '✓' },
+  { label: '朋友圈 / 小红书 6 张自动打码配图（ZIP）', free: '—', lite: '✓', pro: '✓', gift: '✓' },
+  { label: '全 5 套纪念纸色主题（含跨年限定鎏金绯红）', free: '仅试看', lite: '关系默认', pro: '✓ 全 5 套', gift: '✓ 全 5 套' },
+  { label: '发给对方的离线互动网页（断网双击可看）', free: '—', lite: '—', pro: '✓', gift: '✓' },
+  { label: '10+ 张独立配图打包 + 改/隐藏底部署名', free: '—', lite: '—', pro: '✓', gift: '✓' },
+  { label: '小红书 / 抖音 9:16 竖屏高清封面图', free: '—', lite: '—', pro: '—', gift: '✓' },
+  { label: '可打印装订的 A5 实体纪念册排版', free: '—', lite: '—', pro: '—', gift: '✓' },
+  { label: '自定义日历大事件 + 亲手改写开头反差句', free: '—', lite: '—', pro: '—', gift: '✓' },
 ];
 
 export const StoreView: React.FC<Props> = ({
@@ -222,10 +222,10 @@ export const StoreView: React.FC<Props> = ({
 
         {/* 右侧：第 2 & 3 步 —— 拿到卡密直接在本页秒激活 */}
         <div className="checkout-right">
-          <div className="checkout-kicker">STEP 2 & 3 · 粘贴卡密 1 秒离线解锁</div>
-          <h3 style={{ fontFamily: 'var(--serif)', margin: '6px 0 8px', fontSize: 21 }}>激活我的已购服务</h3>
+          <div className="checkout-kicker">第 2 步 · 粘贴卡密 1 秒解锁</div>
+          <h3 style={{ fontFamily: 'var(--serif)', margin: '6px 0 8px', fontSize: 21 }}>激活我的已购版本</h3>
           <p style={{ fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.65, margin: '0 0 14px' }}>
-            拿到以 <code>CV26-</code> 开头的离线卡密后粘贴到下方，浏览器本地毫秒级公钥验真，立即解锁你买的那一档全部成品（刷新不丢失，支持升级）。
+            拿到以 <code>CV26-</code> 开头的卡密后粘贴到下方，本机离线 1 秒验码，立刻解锁对应版本的全部高清成品（永久有效，刷新不丢）。
           </p>
 
           <form className="store-redeem-form" onSubmit={handleSubmit}>

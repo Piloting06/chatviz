@@ -327,10 +327,11 @@ function parseWechatForwardText(lines: string[], fileName: string): ParsedChat |
     };
   });
   messages.sort((a, b) => a.ts - b.ts);
+  const meLabel = distinct.find((s) => meSet.has(s) || meSet.has(s.toLowerCase())) || '我';
   return {
     title: fileName.replace(/\.[^.]+$/, ''),
-    me: '我',
-    them: distinct.find((s) => !meSet.has(s)) || '你',
+    me: meLabel,
+    them: distinct.find((s) => s !== meLabel && !meSet.has(s)) || '你',
     sourceName: fileName,
     detectedFormat: '微信合并转发文本',
     messages,
@@ -936,5 +937,79 @@ export function makeSampleChat(relation = '情侣', days = 125, seed = 7): Parse
     sourceName: `内置示例（${rel}）`,
     detectedFormat: '内置示例',
     messages,
+  };
+}
+
+/**
+ * 合并多段 / 多份聊天记录（用于微信合并转发分批粘贴拼接，或一次拖入多个导出文件）。
+ * - 若新批次的 me/them 与主批次刚好对调，自动对齐发送方，避免中途你我反掉；
+ * - 按 时间戳 + 发送方 + 类型 + 正文 + 时长 去重，防止前后两段重叠转发的消息被重复统计；
+ * - 按时间正序重排。
+ */
+export function mergeParsedChats(
+  base: ParsedChat,
+  incoming: ParsedChat,
+  batchCount = 2,
+): { merged: ParsedChat; added: number; deduped: number } {
+  let shouldSwap = incoming.me === base.them && incoming.them === base.me;
+  if (!shouldSwap) {
+    // 若名称未知但有重叠消息（同一时间戳+正文，发送方刚好相反），自动识别并翻转对齐
+    const baseByTsText = new Map<string, Sender>();
+    for (const m of base.messages) {
+      if (m.text) baseByTsText.set(`${m.ts}|${m.text}`, m.sender);
+    }
+    let sameSide = 0;
+    let oppSide = 0;
+    for (const m of incoming.messages) {
+      if (!m.text) continue;
+      const hit = baseByTsText.get(`${m.ts}|${m.text}`);
+      if (hit) {
+        if (hit === m.sender) sameSide++;
+        else oppSide++;
+      }
+    }
+    if (oppSide > sameSide) shouldSwap = true;
+  }
+  const alignedIncoming = shouldSwap ? swapChatSenders(incoming) : incoming;
+
+  const seen = new Set<string>();
+  const keyOf = (m: ChatMessage) => `${m.ts}|${m.sender}|${m.kind}|${m.text}|${m.duration}`;
+
+  const all: ChatMessage[] = [];
+  for (const m of base.messages) {
+    const k = keyOf(m);
+    if (!seen.has(k)) {
+      seen.add(k);
+      all.push(m);
+    }
+  }
+
+  let added = 0;
+  let deduped = 0;
+  for (const m of alignedIncoming.messages) {
+    const k = keyOf(m);
+    if (seen.has(k)) {
+      deduped++;
+    } else {
+      seen.add(k);
+      all.push(m);
+      added++;
+    }
+  }
+
+  all.sort((a, b) => a.ts - b.ts);
+  const capped = all.slice(0, MAX_IMPORT_MESSAGES);
+
+  return {
+    merged: {
+      title: base.title || incoming.title,
+      me: base.me,
+      them: base.them,
+      sourceName: `已拼入 ${batchCount} 份聊天记录`,
+      detectedFormat: deduped > 0 ? `多段拼接（自动去重 ${deduped} 条）` : '多段拼接',
+      messages: capped,
+    },
+    added,
+    deduped,
   };
 }
