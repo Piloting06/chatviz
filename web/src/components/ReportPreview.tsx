@@ -438,8 +438,23 @@ export const ReportPreview: React.FC<Props> = ({ report }) => {
     tug: renderTug,
   };
 
+  const sheetVars = {
+    '--accent': t.accent,
+    '--accent-mid': t.accentMid,
+    '--accent-light': t.accentLight,
+    '--accent-pale': t.accentPale,
+    '--me': t.me,
+    '--me-pale': t.mePale,
+    '--highlight': t.highlight,
+    '--ink': t.ink,
+    '--muted': t.muted,
+    '--rule': t.rule,
+    '--paper': t.paper,
+    '--blank': t.blank,
+  } as React.CSSProperties;
+
   return (
-    <article className="paper-sheet">
+    <article className="paper-sheet" style={sheetVars}>
       <div className="r-dates">{report.header.dates}</div>
       <h1 className="r-title">{report.header.title}</h1>
       <div className="r-kpis">

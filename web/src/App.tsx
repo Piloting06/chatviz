@@ -176,23 +176,6 @@ export const App: React.FC = () => {
 
   const report: ReportModel = useMemo(() => buildReport(chat, storyConfig), [chat, storyConfig]);
 
-  useEffect(() => {
-    const t = report.meta.palette;
-    const s = document.documentElement.style;
-    s.setProperty('--accent', t.accent);
-    s.setProperty('--accent-mid', t.accentMid);
-    s.setProperty('--accent-light', t.accentLight);
-    s.setProperty('--accent-pale', t.accentPale);
-    s.setProperty('--me', t.me);
-    s.setProperty('--me-pale', t.mePale);
-    s.setProperty('--highlight', t.highlight);
-    s.setProperty('--ink', t.ink);
-    s.setProperty('--muted', t.muted);
-    s.setProperty('--rule', t.rule);
-    s.setProperty('--paper', t.paper);
-    s.setProperty('--blank', t.blank);
-  }, [report.meta.palette]);
-
   const activeThemeEntitled = useMemo(() => {
     const k = report.meta.themeKey;
     if (k === '樱粉') return true;
