@@ -9,6 +9,7 @@ __pycache__/
 # 个人数据、真实输出与本地覆盖（严禁入库）
 out/
 data/
+key-batches/
 .chatviz.local
 stories/*.local.json
 stories/zy.json
@@ -17,7 +18,12 @@ stories/zy.json
 *.db-shm
 *.sqlite
 *.key
+*.pem
 *wechat_keys*
+
+# Web 前端构建与依赖
+web/node_modules/
+web/dist/
 
 # 本地微信解密/导出工具与调试副本（合规隔离，永不推送到 GitHub）
 tools/wechat-export/
